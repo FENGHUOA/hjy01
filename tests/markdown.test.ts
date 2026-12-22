@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { renderMarkdown } from '../site/services/markdown'
+
+const image = vi.fn((path: string) => `/media/${path}`)
+const notify = vi.fn()
+const note = (body: string) => renderMarkdown(body, 'note', image, notify)
+
+afterEach(() => {
+  document.body.replaceChildren()
+  history.replaceState(null, '', '/')
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+it('keeps raw markup and code inert and only resolves valid repository images', () => {
+  const root = note(`
+<script>bad()</script><img onerror="bad()" src="x">
+
+[bad](javascript:bad) ![external](https://example.org/tracker.png)
+
+![invalid](../assets/2024/post/../file.png) ![ok](../assets/2024/post/file.png)
+
+\`\`\`js
+const text = '<img src=x onerror=bad()>'
+\`\`\``)
+  expect(root.matches('.prose')).toBe(true)
+  expect(root.querySelector('script, [onerror], a[href^="javascript:"]')).toBeNull()
+  expect(root.querySelectorAll('img')).toHaveLength(1)
+  expect(root.querySelector('img')?.getAttribute('src')).toBe('/media/assets/2024/post/file.png')
+  expect(image).toHaveBeenCalledExactlyOnceWith('assets/2024/post/file.png')
+  expect(root.querySelector('code')?.textContent).toContain('<img src=x onerror=bad()>')
+})
+
+it('routes section and document links with stable unique TOC ids and clean labels', () => {
+  history.replaceState(null, '', '#/docs/here?section=previous')
+  const root = note(`## Hello *World*!
+### Hello World
+## 详情
+### !!!
+
+[here](#hello-world) [next](./next.md#详情) [other](other.md) [web](https://example.org)`)
+  const headings = [...root.querySelectorAll('h2,h3')]
+  expect(headings.map(h => h.id)).toEqual(['hello-world', 'hello-world-2', '详情', 'section'])
+  expect(headings[0].textContent).toBe('Hello World!')
+  expect(headings[1].querySelector('a')?.hash).toBe('#/docs/here?section=hello-world-2')
+  const links = [...root.querySelectorAll<HTMLAnchorElement>('p a')]
+  expect(links[0].hash).toBe('#/docs/here?section=hello-world')
+  expect(decodeURIComponent(links[1].hash)).toBe('#/docs/next?section=详情')
+  expect(links[2].hash).toBe('#/docs/other')
+  expect(links[3].relList.contains('noopener')).toBe(true)
+})
+
+it('preserves formatted tasks and wraps tables for horizontal scrolling', () => {
+  const root = note('- [x] **done**\n- [ ] next\n\n|A|B|\n|---|---|\n|one|two|')
+  const boxes = [...root.querySelectorAll('input')]
+  expect(boxes.map(b => [b.checked, b.disabled])).toEqual([[true, true], [false, true]])
+  expect(root.querySelector('li strong')?.textContent).toBe('done')
+  expect(root.querySelectorAll('.table-scroll table td')).toHaveLength(2)
+})
+
+it.each([
+  ['bash', 'echo "hi"'], ['python', 'def fun(): pass'], ['go', 'package main'],
+  ['js', 'let n = 2'], ['ts', 'const n: number = 2'], ['yaml', 'name: demo'],
+  ['json', '{"n":1}'], ['sql', 'SELECT 1'], ['conf', 'listen 80;'],
+  ['nginx', 'server { listen 80; }'], ['logs', '2026-01-01 ERROR test'],
+])('highlights %s without changing the code', (language, source) => {
+  const code = note(`\`\`\`${language}\n${source}\n\`\`\``).querySelector('pre code')!
+  expect(code.querySelector('span')).not.toBeNull()
+  expect(code.textContent).toBe(source)
+})
+
+it('numbers shell sessions, copies prompts without output, and resets feedback', async () => {
+  vi.useFakeTimers()
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.spyOn(window, 'navigator', 'get').mockReturnValue({ clipboard: { writeText } } as unknown as Navigator)
+  const root = note('```shell\n$ echo one\none\n# echo two\n```')
+  expect(root.querySelector('.terminal .line-numbers')?.textContent).toBe('1\n2\n3')
+  expect(root.querySelectorAll('.hljs-meta')).toHaveLength(2)
+  const copy = root.querySelector<HTMLButtonElement>('.code-bar button:last-child')!
+  copy.click()
+  await Promise.resolve()
+  expect(writeText).toHaveBeenCalledWith('echo one\necho two')
+  expect(notify).toHaveBeenCalledWith('已复制')
+  expect(copy.textContent).toBe('已复制')
+  vi.advanceTimersByTime(1600)
+  expect(copy.disabled).toBe(false)
+  expect(copy.textContent).toBe('复制命令')
+})
+
+it('distinguishes exception stacks and toggles line numbers', () => {
+  const root = note('```traceback\nTraceback (most recent call last):\nValueError: empty\n```')
+  const toggle = root.querySelector<HTMLButtonElement>('.stack button[aria-pressed]')!
+  const numbers = root.querySelector<HTMLElement>('.line-numbers')!
+  toggle.click()
+  expect(numbers.hidden).toBe(true)
+  toggle.click()
+  expect(numbers.hidden).toBe(false)
+})
+
+it('folds long unknown languages without losing content', () => {
+  const source = Array.from({ length: 32 }, (_, n) => `<line ${n}>`).join('\n')
+  const root = note(`\`\`\`unknown\n${source}\n\`\`\``)
+  const toggle = root.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  toggle.click()
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(root.querySelector('code')?.textContent).toBe(source)
+  toggle.click()
+  expect(root.querySelector('pre')?.classList.contains('folded')).toBe(true)
+})
+
+it('shows walkthrough steps, captions and a keyboard and swipe navigable gallery', () => {
+  // jsdom does not implement modal dialog methods.
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) { this.open = true },
+    close(this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event('close')) },
+  })
+  const root = renderMarkdown('## 开始\n\n![第一张](../assets/2025/demo/a.png "图一")\n\n## 完成\n\n![第二张](../assets/2025/demo/b.png)', 'walkthrough', image, notify)
+  document.body.append(root)
+  expect(root.querySelector('h2')?.dataset.step).toBe('01')
+  expect([...root.querySelectorAll('figcaption')].map(c => c.textContent)).toEqual(['图一', '第二张'])
+  root.querySelector<HTMLButtonElement>('figure button')!.click()
+  const dialog = root.querySelector('dialog')!
+  const photo = dialog.querySelector('img')!
+  expect(photo.alt).toBe('第一张')
+  dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+  expect(photo.alt).toBe('第二张')
+  dialog.dispatchEvent(Object.assign(new Event('touchstart'), { touches: [{ clientX: 10, clientY: 10 }] }))
+  dialog.dispatchEvent(Object.assign(new Event('touchend'), { changedTouches: [{ clientX: 100, clientY: 15 }] }))
+  expect(photo.alt).toBe('第一张')
+  dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  expect(root.querySelector('dialog')).toBeNull()
+})

@@ -1,0 +1,160 @@
+import type { Repo } from '../types'
+
+const uuid = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}'
+const staging = new RegExp(`^notes-${uuid}$`)
+const documentPath = /^docs\/[a-z0-9_-]+\.md$/
+const assetPath = /^assets\/\d{4}\/[\w-]+\/[\w-][\w.-]*\.(?:png|jpe?g|webp|gif|svg|avif)$/i
+const uploadPath = new RegExp(`^assets/\\d{4}/[a-z0-9_-]+/img-${uuid}\\.(?:png|jpg|webp|gif)$`)
+
+function sha(value: string) {
+  if (typeof value !== 'string' || !/^[a-f0-9]{40}$/.test(value)) throw new Error('无效的 Git SHA')
+  return value
+}
+
+function temporary(branch: string) {
+  if (!staging.test(branch)) throw new Error('无效的临时分支')
+  return branch
+}
+
+function encode(data: Uint8Array) {
+  let binary = ''
+  for (let i = 0; i < data.length; i += 0x8000) {
+    binary += String.fromCharCode(...data.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
+
+export class GitHubError extends Error {
+  constructor(readonly status: number) {
+    super(`GitHub 请求失败 (${status})`)
+  }
+}
+
+interface FileInfo { type: string; sha: string; content: string; encoding: string }
+interface Ref { object: { sha: string } }
+interface WriteResult { commit: { sha: string }; content: { sha: string } }
+
+export class GitHub {
+  readonly #url: string
+  readonly #branch: string
+  readonly #token: string
+
+  constructor({ username, repo, branch }: Repo, token: string) {
+    if (!/^[a-z\d-]+$/i.test(username) || !/^[\w.-]+$/.test(repo) || /^\.+$/.test(repo)) {
+      throw new Error('无效的 GitHub 仓库')
+    }
+    if (staging.test(branch) || branch === 'HEAD' || branch.startsWith('-') || branch.startsWith('refs/') ||
+        branch.includes('..') || branch.split('/').some(part => !/^[\w-][\w.-]*$/.test(part) || /(?:\.|\.lock)$/.test(part))) {
+      throw new Error('无效的 Git 分支')
+    }
+    if (!token.trim()) throw new Error('请先配置 GitHub Token')
+    this.#url = `https://api.github.com/repos/${username}/${repo}`
+    this.#branch = branch
+    this.#token = token.trim()
+  }
+
+  async #request<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+    const response = await fetch(this.#url + path, {
+      method, redirect: 'error', cache: 'no-store', credentials: 'omit',
+      headers: {
+        Accept: method === 'GET' && path.startsWith('/contents/') ? 'application/vnd.github.object+json' : 'application/vnd.github+json',
+        Authorization: `Bearer ${this.#token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(data !== undefined && { 'Content-Type': 'application/json' }),
+      },
+      body: data ? JSON.stringify(data) : undefined,
+    })
+    if (!response.ok) throw new GitHubError(response.status)
+    return response.status === 204 ? undefined as T : response.json()
+  }
+
+  async #optional<T>(path: string, method = 'GET') {
+    try {
+      return await this.#request<T>(path, method)
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) return null
+      throw error
+    }
+  }
+
+  async verify(): Promise<void> {
+    const repo = await this.#request<{ permissions?: { push?: boolean } }>('')
+    if (repo.permissions?.push === false) throw new Error('没有仓库写入权限')
+    await this.head()
+  }
+
+  async head() {
+    const ref = await this.#request<Ref>(`/git/ref/heads/${this.#branch}`)
+    return sha(ref.object.sha)
+  }
+
+  async #file(path: string, commit?: string) {
+    const ref = commit === undefined ? this.#branch : sha(commit)
+    const file = await this.#optional<FileInfo>(`/contents/${path}?ref=${encodeURIComponent(ref)}`)
+    if (file && file.type !== 'file') throw new Error(`不是文件：${path}`)
+    if (file) sha(file.sha)
+    return file
+  }
+
+  async read(path: string): Promise<{ sha: string; markdown: string } | null> {
+    return this.readAt(path)
+  }
+
+  async readAt(path: string, commit?: string) {
+    if (!documentPath.test(path)) throw new Error('无效的文档路径')
+    const file = await this.#file(path, commit)
+    if (!file) return null
+    if (file.encoding !== 'base64') throw new Error('无法读取文档内容')
+    const bytes = Uint8Array.from(atob(file.content), c => c.charCodeAt(0))
+    return { sha: file.sha, markdown: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+  }
+
+  async imageSha(path: string, commit: string) {
+    if (!assetPath.test(path)) throw new Error('无效的图片路径')
+    return (await this.#file(path, commit))?.sha
+  }
+
+  async isIncluded(commit: string, sourceCommit: string): Promise<boolean> {
+    if (sha(commit) === sha(sourceCommit)) return true
+    const comparison = await this.#optional<{ status: string }>(`/compare/${commit}...${sourceCommit}?per_page=1`)
+    return comparison?.status === 'ahead' || comparison?.status === 'identical'
+  }
+
+  async stageHead(branch: string) {
+    const ref = await this.#optional<Ref>(`/git/ref/heads/${temporary(branch)}`)
+    return ref && sha(ref.object.sha)
+  }
+
+  async createStage(branch: string, base: string) {
+    await this.#request('/git/refs', 'POST', { ref: `refs/heads/${temporary(branch)}`, sha: sha(base) })
+  }
+
+  async removeStage(branch: string) {
+    await this.#optional(`/git/refs/heads/${temporary(branch)}`, 'DELETE')
+  }
+
+  async put(path: string, content: string | Blob, previous?: string, stage?: string) {
+    if (typeof content === 'string' ? !documentPath.test(path) : !stage || !uploadPath.test(path) || previous !== undefined) {
+      throw new Error('无效的发布路径')
+    }
+    const branch = stage === undefined ? this.#branch : temporary(stage)
+    const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(await content.arrayBuffer())
+    const result = await this.#request<WriteResult>(`/contents/${path}`, 'PUT', {
+      message: `Publish ${path}`, branch, content: encode(bytes), sha: previous === undefined ? undefined : sha(previous),
+    })
+    return { commit: sha(result.commit.sha), blob: sha(result.content.sha) }
+  }
+
+  async promote(base: string, tip: string, changes: Map<string, string>) {
+    // Never publish unrelated changes from a stale, edited, or partially resumed branch.
+    const diff = await this.#request<{ status: string; files: { filename: string; status: string; sha: string }[] }>(
+      `/compare/${sha(base)}...${sha(tip)}?per_page=1`,
+    )
+    // GitHub truncates comparisons at 300 files, so never trust a full page.
+    if (diff.status !== 'ahead' || diff.files.length >= 300 || diff.files.length !== changes.size ||
+        diff.files.some(file => !['added', 'modified'].includes(file.status) || changes.get(file.filename) !== sha(file.sha))) {
+      throw new Error('临时分支内容异常，请取消后重试')
+    }
+    await this.#request(`/git/refs/heads/${this.#branch}`, 'PATCH', { sha: tip, force: false })
+  }
+}

@@ -1,0 +1,69 @@
+# 闲散笔记
+
+一本自己写、朋友读的静态笔记本。Markdown 和截图在 GitHub，构建产物是普通静态文件。浏览器直接调用 GitHub REST API；不用自建后端、常驻 Node、数据库或上传服务。
+
+## 从空仓库上线
+
+1. 在 GitHub 创建一个用于公开阅读的仓库，使用 `main` 分支。把本项目**目录内的源码**放在仓库根目录（包含 `.github/workflows/deploy.yml`、`site/`、`scripts/`、`tests/`、`docs/`、`assets/`、`templates/`、`public/` 和锁文件）。不要上传 `node_modules`、`dist` 或任何令牌。首次搭建需要把代码放进仓库，之后记笔记无需 IDE 或手工 push。
+2. 编辑 `site.config.json` 的 `site.title`、简介、导航、`homeRecentCount`（默认 6）等。`github.username` 与 `github.repo` 默认留空，Actions 构建时从 `GITHUB_REPOSITORY` 获取；直接托管预构建产物时，也会尝试从 `用户名.github.io/仓库名/` 推断。**本地要测试写入、自定义域名手动构建或目标不同**时显式填写这两个字段。它们是仓库 owner 与仓库短名，不是 URL。分支默认 `main`，如需变更同时修改 workflow 的 `push.branches`。目标分支必须允许本人通过 API 直接更新。`aboutPath` 使用同级 `docs/<slug>.md`，如更名请同步移动文件。
+3. 仓库 **Settings → Pages → Build and deployment → Source → GitHub Actions**。允许仓库运行 Actions，确认 Pages 环境可从正式分支部署。在 Actions 中选择 **Publish notebook → Run workflow**，或向 `main` 提交一次更改。工作流以 Node 24 执行 `npm ci`、单测、类型检查、Vite 构建和索引生成，上传 `dist/` 并发布。工作流按要求声明 `contents: write`、`pages: write` 与 `id-token: write`；构建不需要个人 PAT，不会把索引反写到源码分支。只部署受信任的源码。
+4. 打开 Settings → Pages 给出的 URL，通常为 `https://<用户名>.github.io/<仓库名>/`。`vite.config.ts` 使用 `base: './'`，正文、图片和索引相对于当前目录解析。路由为 `#/`、`#/docs`、`#/docs/<slug>`、`#/about` 等；`#` 后的内容不发往服务器，刷新不会请求不存在的路径，不需要重写或 404 跳转。请分享带 `#` 的地址。
+5. `docs/about.md` 单独用作关于页，不参与列表。三类示例只在 `templates/`，示例教程图片在 `assets/2026/example/`。首次首页应显示 0 篇和身份卡。没有照片时显示用户名首字母；本地尚未配置用户名时显示山景占位与配置提示，不会冒用别人的账号。
+
+### 本地运行与静态部署
+
+使用较新的 Node 22（≥22.22.2）或 Node 24 和 npm。运行：
+
+```sh
+npm ci
+npm run dev
+npm test
+npm run build
+npm run preview
+```
+
+`dev` 启动前生成 `.dev-public` 索引。手工改仓库 Markdown 后重启 dev。`build` 重建 `dist`，其中包含 `static/`、图文和 `index.json`。用 HTTP(S) 访问，不能用 `file://` 双击。部署环境需 HTTPS；本地用 localhost。可选浏览器测试：在原始空集合构建后运行 `npx playwright install chromium` 和 `node tests/browser.mjs`（或传 `CHROMIUM_PATH`）。测试拦截所有浏览器网络请求，使用合成仓库，无须账户。
+
+也可将 `dist/` **里面**的文件放入独立的 `gh-pages` 分支根目录，Settings → Pages 选择 Deploy from a branch → gh-pages → /(root)，或放到单独发布分支的 `/docs`。不要把静态产物覆盖源码分支的 `docs/`。手工分支部署需要自行更新产物；推荐默认 Actions 方式以保证网页提交后自动更新。整套方案只需一种发布方式。
+
+## 开启网页写作：方案 A + C
+
+Pages 只能托管静态文件，不会接收写入。单人自用选择 A：通过个人令牌调用 Contents API，配合 Git References 管理临时分支。访客直接读 Pages，不请求用户资料 API。C 负责本地草稿与失败恢复。
+
+1. 在自己的可信设备打开 [GitHub Fine-grained tokens](https://github.com/settings/personal-access-tokens)，选 Generate new token，设置短有效期和对应 Resource owner；Repository access 选 **Only select repositories → 本仓库**；Repository permissions **只开 Contents: Read and write**，保留 GitHub 强制的 Metadata 只读。无需 Workflows、Administration、经典令牌或组织级权限。
+2. 在可信浏览器中直接打开已发布的 HTTPS 站点，进入右上角「设置」，核对目标仓库。点密码框后按 Ctrl+V（macOS 用 ⌘V），或在手机上长按粘贴。输入内容会被圆点遮挡；看到「已输入 · 尚未验证」表示已粘贴，点击「验证并保存」才会保存。若提示仓库未配置，说明粘贴成功但无法保存，请核对部署地址和上面的仓库配置。请勿把令牌发给别人排查，可用普通文字测试粘贴后清空。只验证凭据、仓库和分支能否读取，不会为测试写入制造提交，写权限及分支规则以实际提交为准。无令牌时为阅读模式。访客无需也不应持有作者令牌。
+3. 点「文档 → 记一篇」，选择技术笔记、长文或截图教程，也可在列表或首页拖入**一个** `.md`。修改模板正文、标签等。长文需要摘要和标签。标识只用小写字母、数字、短横线和下划线；插图后或首次发布后锁定。笔记摘要留空时取首个代码块上方的文字。
+4. 所有写作先落 IndexedDB。粘贴、拖入或选择截图，使用标准 `![图注](../assets/年份/标识/文件名)`。文件大于 1 MiB 时先通过 Canvas 压缩到长边不超过 1400px，优先 WebP（动态图会成为静态帧）。Markdown 禁止内联图片；只在 API 传输时对文件字节做 Base64 编码。拖入 Markdown 不会自动读取电脑上的其他图片，请手动补齐截图。教程用 `##` 区分步骤，图片单独成段。
+5. 点击「发布」，成功后本浏览器立即显示新文章。刷新仍可见。正文可编辑、二次确认后软删除；「文档 → 回收站」可以恢复。站主可在关于页直接编辑，空文件会显示默认介绍。
+
+### 安全与撤销
+
+**仅限个人自用。** PAT 仅存当前浏览器 localStorage，未加密；同源脚本（包括相同 `用户名.github.io` 下的其他项目）、恶意扩展或能接触设备的人可能读取它。存储键按仓库和分支区分，但并不是安全隔离。不要在公共设备保存，不要在同源托管不可信内容，条件允许时使用独立域名。不要将凭据放进源码、提交、配置、链接、截图、文章或日志。内置 CSP、禁用 Markdown 原始 HTML、DOMPurify 消毒和固定 API 主机都是降低暴露的手段，不消除风险。所有脚本本地打包；字体使用系统栈，中文 Webfont 0 KB。
+
+设置里「清除本地令牌」会退出作者模式，不会删除草稿，也不会撤销 GitHub 上的令牌。**疑似泄露须立即前往 GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → 删除该令牌**，检查仓库提交、分支与 Pages 部署，必要时换发。隐藏按钮不是权限校验，GitHub 才负责鉴权。公开仓库的原文、图片、临时发布分支、软删除文档（含静态索引）和历史都可能公开，不要在其中放秘密。
+
+## 保存、冲突和恢复
+
+- 自动保存不产生提交。可用 Ctrl/Cmd + S 主动保存。未保存成功时有提示或离开拦截。启用持久存储申请仍不能抵御清除站点数据、隐私窗口关闭、磁盘故障或配额不足。只在浏览器本地的内容请及时下载备份，不要将浏览器缓存当作永久数据库。断网时可继续已打开页面的写作；不保证首次离线加载站点外壳。
+- 在草稿箱或编辑器下载 `.md`，有本地附件时可导出 ZIP（仅该草稿新附的图片和 Markdown）。「复制提 PR 链接」不把正文或凭据放入 URL：有暂存分支时链接到比较页，**先检查是否已包含正文**；否则链接到 GitHub 新建/编辑文件入口，需自己粘贴内容、补齐图片、选新分支后提 PR。没有令牌仍可从设置进已有草稿并导出。恢复网络或令牌后从草稿箱一键重试。
+- 纯文字使用 `PUT /repos/{owner}/{repo}/contents/{path}`。修改携带打开时的 blob SHA 并和提交前最新值核对。409 或非快进冲突时自动重取并最多重试一次。内容已变化时不会只换 SHA 盲写。进入草稿箱查看进度，核对远端正文，复制要保留的内容，确认以最新远端为基础后手工合并、再次发布。不要同时在多个标签页编辑同一草稿。
+- 带图的发布先创建 `notes-<UUID>` 临时分支，分次 PUT 新图与 Markdown。核对提交差异后以 `force:false` 快进正式分支，最后删除临时分支。任一步失败保留任务；原基线没变则只重传缺少的文件，已成功的图片按 SHA 复用；基线改变可能需要重建临时分支。一次发布变更需少于 300 个文件（比较 API 限制）。可取消未完成的提交并保留草稿。若网络中断或浏览器数据被清掉，可能需要在 GitHub Branches 核查并手动删除废弃的 `notes-…` 分支；未完成的文件不会单独进入正式分支。不自动清除历史版本的图片。
+- 每次 push 正式分支由 Actions 重建 `index.json`。浏览器用路径合并静态索引和 IndexedDB 已发布增量，正文与新增图片可立即读取；对上内容 SHA 或确认发布提交被部署版本包含后才回收增量。朋友和新设备在 Pages 部署完成后刷新可见。列表检索包括代码和错误堆栈，标题优先；超过 500 篇提示可迁至 FlexSearch。
+- 若写入遇到 401/403/404，请核对令牌有效期、仓库选择、权限、分支限制、API 限流及组织审批。构建失败看仓库 Actions 日志，修复后重新运行，不要重复新建文章。
+
+## 扩展与边界
+
+- 顶部导航只需两处：向 `site.config.json` 的 `nav` 加 `{ "key": "links", "label": "链接", "route": "#/links" }`；在 `site/router.ts` 的 `views` 注册 `links` 视图，例如 `links: () => ({ node: el('h1', '', '常用链接') })`。公共导航自动处理激活态、移动端和历史。不要占用 `docs`、`settings`、`new`、`drafts`、`trash`、`edit` 等已用路由。
+- 如开放多人写作，迁移到方案 B：撤销原 PAT、移除前端令牌存储，将 `github.ts` 的写入适配器换成受保护的 Worker / Function API。由服务端保存限定仓库的密钥或使用 GitHub App 短期凭据，服务端验证用户、角色、目标仓库、路径、文件大小、SHA，设置限流和审计；浏览器只能请求已授权的动作。也可由可信中转触发 Actions `repository_dispatch`，不要在公开页面放触发密钥。本版未实现 B。
+- 本地变更日志、RSS、sitemap、快速记一条浮窗未实现。
+
+## 首次自检
+
+- [ ] 初次空集合有引导、关于、头像和完整 GitHub 主页地址；无作者按钮。
+- [ ] 创建限定仓库的 Fine-grained PAT，在设置验证保存；记录一篇含命令和报错的技术笔记。
+- [ ] 提交后立刻刷新，列表、正文和代码复制可用；核对 GitHub 中对应的 Markdown。
+- [ ] 粘贴一张大截图，刷新仍能恢复草稿；发布后核对 `assets/` 文件、Markdown 相对引用和放大查看。
+- [ ] 断网时尝试发布，确认能下载、复制 PR 入口，恢复后重试；模拟两个标签页修改，确认冲突不覆盖正文。
+- [ ] 等 Pages 发布完成，在无令牌的另一浏览器按命令搜索、分类和标签筛选，刷新分享链接；看不到新增、编辑和删除入口。
+- [ ] 首页、文档、关于来回切换，前进、后退、刷新和正文深链均不 404；手机目录可折叠。
+- [ ] 检查软删除和恢复、关于页编辑、明暗及系统主题。最后清除本地令牌并按需要在 GitHub 撤销。

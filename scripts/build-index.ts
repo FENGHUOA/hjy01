@@ -1,0 +1,38 @@
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { makeEntry } from '../site/shared/documents'
+import type { Snapshot } from '../site/types'
+
+const output = process.argv.includes('--dev') ? '.dev-public' : 'dist'
+const { aboutPath } = JSON.parse(readFileSync('site.config.json', 'utf8'))
+const snapshot: Snapshot = {
+  version: 1,
+  sourceCommit: process.env.GITHUB_SHA || '',
+  generatedAt: new Date().toISOString(),
+  documents: []
+}
+
+function indexDirectory(directory: string) {
+  for (const item of readdirSync(directory, { withFileTypes: true })) {
+    const path = `${directory}/${item.name}`
+    if (item.isDirectory()) indexDirectory(path)
+    if (!item.isFile() || !item.name.endsWith('.md')) continue
+    const bytes = readFileSync(path)
+    // Hash the original bytes, including any BOM or CRLF, exactly as Git does.
+    const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+    const entry = makeEntry(path, bytes.toString('utf8'), sha)
+    if (!Number.isFinite(Date.parse(entry.created))) entry.created = statSync(path).mtime.toISOString()
+    if (!Number.isFinite(Date.parse(entry.updated))) entry.updated = entry.created
+    if (path === aboutPath) snapshot.about = entry
+    else snapshot.documents.push(entry)
+  }
+}
+
+if (existsSync('docs')) indexDirectory('docs')
+snapshot.documents.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || a.path.localeCompare(b.path))
+mkdirSync(output, { recursive: true })
+for (const dir of ['docs', 'assets']) {
+  if (existsSync(dir)) cpSync(dir, join(output, dir), { recursive: true })
+}
+writeFileSync(join(output, 'index.json'), JSON.stringify(snapshot) + '\n')

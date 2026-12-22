@@ -1,0 +1,168 @@
+import { ArrowLeft, Bold, CodeXml, Feather, Heading2, ImagePlus, Images, Italic, Link2, Quote, Send, Save } from 'lucide'
+import { config } from '../config'
+import { kinds,type Draft,type Kind } from '../types'
+import { button,el,failure,icon,input,link,message,missing,toast,tool,type Page } from '../components/ui'
+import { abandonJob,fromEntry,importFile,makeDraft,start } from '../services/drafts'
+import { api } from '../services/auth'
+import { prepare } from '../services/images'
+import { about,articles,imageResolver,submit } from '../services/repository'
+import { saveDraft,getDraft } from '../services/storage'
+import { renderMarkdown } from '../services/markdown'
+import { exportsFor } from './manage'
+
+export function choose():Page {
+  const choices=el('div','choices')
+  const hints={note:'一段命令，一个解决办法。',essay:'慢慢写，慢慢读。',walkthrough:'一步一张图，配上说明。'}
+  for (const kind of Object.keys(kinds) as Kind[]) {
+    const b=button('',()=>start(makeDraft(kind)),'sheet option')
+    b.append(icon({note:CodeXml,essay:Feather,walkthrough:Images}[kind],32),el('h2','',kinds[kind]),el('p','muted',hints[kind]))
+    choices.append(b)
+  }
+  const file=input('导入 Markdown','','file');file.accept='.md';file.hidden=true
+  file.onchange=()=>{const f=file.files?.[0];if(f) importFile(f).catch(failure)}
+  return {node:el('section','documents',link('返回文档','#/docs','ink',ArrowLeft),el('h1','prompt','今天想记点什么？'),choices,file,button('拖一个 .md 文件到这里，或点此选择',()=>file.click(),'drop'),link('看看没写完的草稿 →','#/drafts','ink'))}
+}
+export async function edit(slug:string,isAbout=false):Promise<Page> {
+  const entry=isAbout?about():articles().find(e=>e.slug===slug)
+  if(!entry&&!isAbout) return missing()
+  const draft=entry?await fromEntry(entry):makeDraft('note','',undefined,true)
+  draft.meta.title ||= isAbout?'关于这里':''
+  await start(draft)
+  return {node:el('p','','正在打开草稿…')}
+}
+export async function editor(id:string):Promise<Page> {
+  const draft=await getDraft(id)
+  return draft?workbench(draft):missing()
+}
+function workbench(d:Draft):Page {
+  const node=el('section','editor'), m=d.meta, isAbout=d.path===config.aboutPath
+  const status=el('small','muted','已保存到本地'), alert=el('div','danger')
+  const fields=el('fieldset','fields'), title=input('给这篇笔记起个名字',m.title), category=input('分类',m.category)
+  const tags=input('标签，用空格或逗号分隔',m.tags.join('，')),summary=input(m.type==='essay'?'长文摘要（必填）':'摘要（留空自动提取）',m.summary)
+  const slug=input('文件名标识',m.slug);slug.readOnly=!!d.baseSha||!!d.attachments.length||isAbout
+  const meta=el('details','details',el('summary','',`文档路径 · ${d.path}`),el('label','','文件标识（插图或首次发布后固定）',slug))
+  title.className='title'
+  fields.append(title)
+  if(!isAbout)fields.append(el('div','edit-meta',category,tags,summary),meta)
+  const body=el('textarea'); body.value=d.body; body.setAttribute('aria-label','Markdown 正文');body.placeholder='随手记点什么，也可以粘贴或拖入截图。'
+  const preview=el('div','preview'),work=el('div','work',body,preview)
+  let images=imageResolver(d.attachments)
+  let busy=false, processing=false,dirty=false,revision=0,previewTimer=0
+  let pending=Promise.resolve()
+  function render() {
+    clearTimeout(previewTimer)
+    preview.replaceChildren(renderMarkdown(body.value,m.type,images.src,toast))
+  }
+  function flush() {
+    const seq=revision
+    pending=pending.catch(()=>{}).then(async()=>{
+      if(!dirty || seq!==revision) return
+      try {
+        await saveDraft(d)
+        if(seq===revision){dirty=false;status.textContent='已保存到本地 · 刚刚'}
+      } catch(e) { status.textContent='保存失败，请先下载备份';alert.textContent=message(e);throw e }
+    })
+    return pending
+  }
+  function change() {
+    if(d.job||busy)return
+    m.title=title.value.trim(); m.tags=[...new Set(tags.value.split(/[,，\s]+/).filter(Boolean))]
+    m.category=category.value.trim();m.summary=summary.value.trim();d.body=body.value
+    if(!slug.readOnly && /^[a-z\d_-]+$/.test(slug.value) && `docs/${slug.value}.md`!==config.aboutPath) {
+      m.slug=slug.value; d.path=`docs/${m.slug}.md`;meta.querySelector('summary')!.textContent=`文档路径 · ${d.path}`
+    }
+    dirty=true; revision++;status.textContent='正在保存…';alert.textContent=''
+    void flush().catch(()=>{})
+    clearTimeout(previewTimer);previewTimer=window.setTimeout(render,220)
+  }
+  fields.oninput=change
+  function insert(left:string,right='',hint='') {
+    if(fields.disabled)return
+    const start=body.selectionStart, end=body.selectionEnd
+    const selection=body.value.slice(start,end)||hint
+    body.setRangeText(left+selection+right,start,end,'end');body.focus()
+    if(selection) body.setSelectionRange(start+left.length,start+left.length+selection.length)
+    change()
+  }
+  const chooser=input('插入截图','','file');chooser.accept='image/png,image/webp,image/jpeg,image/gif';chooser.multiple=true;chooser.hidden=true
+  const backup=el('div','backup')
+  function refreshExports(){ backup.replaceChildren(exportsFor(d)) }
+  async function attach(files:File[]) {
+    if(!files.length||processing||fields.disabled)return
+    if(slug.value!==m.slug)throw new Error('请先修正文件标识。')
+    processing=true;slug.readOnly=true
+    try {
+      for(const file of files) {
+        const att=await prepare(file,m.slug)
+        d.attachments.push(att);images.release();images=imageResolver(d.attachments)
+        body.setSelectionRange(body.selectionEnd,body.selectionEnd)
+        insert('\n![',`](../${att.path})\n`,'图片说明'); refreshExports();await flush()
+      }
+    } finally {processing=false;slug.readOnly=!!d.baseSha||!!d.attachments.length||isAbout;chooser.value=''}
+  }
+  chooser.onchange=()=>attach([...(chooser.files||[])]).catch(failure)
+  body.onpaste=e=>{
+    const files=[...(e.clipboardData?.files||[])]
+    if(files.length){e.preventDefault();void attach(files).catch(failure)}
+  }
+  work.ondragover=e=>e.preventDefault()
+  work.ondrop=e=>{
+    e.preventDefault();e.stopPropagation();void attach([...(e.dataTransfer?.files||[])]).catch(failure)
+  }
+  const toolbar=el('div','row toolbar',chooser,
+    tool(Heading2,'二级标题',()=>insert('\n## ', '\n','标题')),tool(Bold,'加粗',()=>insert('**','**','重点')),
+    tool(Italic,'斜体',()=>insert('*','*','文字')),tool(Link2,'链接',()=>insert('[','](https://)','链接文字')),
+    tool(CodeXml,'代码块',()=>insert('\n```bash\n','\n```\n','命令')),tool(Quote,'引用',()=>insert('\n> ')),
+    tool(ImagePlus,'插入图片',()=>chooser.click()))
+  const modes=el('div','row modes')
+  for (const [key,name] of Object.entries({write:'编辑',split:'双栏',show:'预览'})) {
+    const b=button(name,()=>{node.dataset.mode=key;render()},'ink '+key); modes.append(b)
+  }
+  fields.append(el('div','row tools-line',toolbar,modes),work)
+  node.dataset.mode=innerWidth<768?'write':'split'
+  const save=button('发布',send,'btn primary',Send)
+  const retry=button('重新提交',send,'btn primary',Send)
+  const continueEdit=button('取消本次提交，继续写',async()=>{
+    if(!confirm('取消未完成的发布并清理临时分支？本地草稿会保留。')) return
+    await abandonJob(d); location.reload()
+  })
+  const compare=button('核对远端版本',async()=>{
+    const remote=await api()?.read(d.path)
+    if(!remote) throw new Error('远端还没有这篇文档。')
+    const area=el('textarea');area.readOnly=true;area.value=remote.markdown
+    const panel=el('section','sheet panel',el('h3','','GitHub 当前版本 · 请先复制需要保留的内容'),area,
+      button('保留本地正文，以此版本为修改基础',async()=>{
+        if(!confirm('请确认已核对差异。下一次发布将用合并后的本地正文替换此远端版本。'))return
+        await abandonJob(d);d.baseSha=remote.sha;await saveDraft(d);location.reload()
+      }))
+    compare.replaceWith(panel)
+  },'ink')
+  const recovery=el('div','row recovery',retry,continueEdit,compare)
+  function lock(){
+    fields.disabled=busy||!!d.job;save.hidden=!!d.job;recovery.hidden=!d.job||busy
+    if(d.job&&!busy) status.textContent=`等待重试 · 已上传 ${d.job.uploaded.length} 张图`
+  }
+  async function send() {
+    if(busy||processing) return toast('请等当前操作完成。')
+    if(slug.value!==m.slug) throw new Error('标识只允许小写字母、数字、短横线和下划线，不能占用关于页。')
+    busy=true;lock(); alert.textContent=''
+    try {
+      await flush(); status.textContent='正在提交…'
+      const entry=await submit(d,s=>status.textContent=s)
+      toast('已写入 GitHub，这里可以直接读了。')
+      location.replace(isAbout?'#/about':entry.deleted?'#/trash':`#/docs/${entry.slug}`)
+    } catch(e) {
+      status.textContent=dirty?'未保存，请下载备份':'未发布 · 本地草稿已保留';alert.textContent=message(e)
+    } finally {busy=false;lock()}
+  }
+  const saveLocal=()=>flush().then(()=>toast('已保存到本地'))
+  function key(e:KeyboardEvent) {if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();void saveLocal().catch(failure)}}
+  window.addEventListener('keydown',key)
+  node.append(el('div','row editor-head',link('草稿箱','#/drafts','ink',ArrowLeft),el('span','sticker',isAbout?'关于页':kinds[m.type]),status,tool(Save,'保存本地草稿',saveLocal),save),alert,recovery,fields,backup)
+  lock();render();refreshExports()
+  return {node,busy:()=>dirty||processing||busy,async leave(){
+    if(processing||busy) {toast('请等图片处理或提交完成。');return false}
+    if(dirty && !confirm('改动尚在保存，保存完成后离开？'))return false
+    try {await flush();return true} catch {return confirm('未能保存！建议取消离开并下载备份。仍要离开吗？')}
+  },dispose(){window.removeEventListener('keydown',key);clearTimeout(previewTimer);images.release()}}
+}

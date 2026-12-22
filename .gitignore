@@ -1,0 +1,8 @@
+node_modules/
+.dev-public/
+dist/
+.env*
+.DS_Store
+coverage/
+playwright-report/
+test-results/
