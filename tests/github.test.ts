@@ -31,14 +31,42 @@ it('checks repo permissions and branch access, and reads base64 UTF-8 at that re
   expect(request.mock.calls.every(([, options]) => options?.redirect === 'error')).toBe(true)
 })
 
-it('distinguishes access failures from missing files and does not expose server error bodies', async () => {
+it('distinguishes access failures from missing files and does not expose arbitrary server error bodies', async () => {
   mockFetch().mockResolvedValueOnce(Response.json({ permissions: { push: false } }))
     .mockResolvedValueOnce(new Response('private details', { status: 403 }))
     .mockResolvedValueOnce(Response.json({ type: 'dir' }))
   const api = client()
   await expect(api.verify()).rejects.toThrow(/权限/)
-  await expect(api.read('docs/a.md')).rejects.toMatchObject({ status: 403, message: 'GitHub 请求失败 (403)' })
+  const failure = api.read('docs/a.md')
+  await expect(failure).rejects.toMatchObject({ status: 403, message: expect.stringContaining('GitHub 请求失败 (403)') })
+  await expect(failure).rejects.not.toThrow(/private details/)
   await expect(api.read('docs/a.md')).rejects.toThrow(/文件/)
+})
+
+it('shows a bounded GitHub JSON reason when a publish is denied without leaking the token', async () => {
+  const token = 'github_pat_test-only-not-real'
+  const request = mockFetch().mockResolvedValueOnce(Response.json({
+    message: `Resource not accessible by personal access token ${token}`,
+    documentation_url: 'https://docs.github.com/rest',
+  }, { status: 403 }))
+  const api = new GitHub(repo, token)
+  const failure = api.put('docs/new.md', '测试正文')
+  await expect(failure).rejects.toMatchObject({ status: 403,
+    message: expect.stringContaining('GitHub 写入失败 (403) · Resource not accessible by personal access token [令牌已隐藏]') })
+  await expect(failure).rejects.not.toThrow(new RegExp(token))
+  expect(request.mock.calls[0][0]).toBe(`${root}/contents/docs/new.md`)
+  expect(request.mock.calls[0][1]?.method).toBe('PUT')
+})
+
+it('falls back to a generic 403 for malformed JSON and never displays HTML', async () => {
+  mockFetch().mockResolvedValueOnce(new Response('{not JSON', { status: 403, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response('<html>secret</html>', { status: 403, headers: { 'Content-Type': 'text/html' } }))
+  const api = client()
+  for (const body of ['{not JSON', '<html>secret</html>']) {
+    const failure = api.put('docs/new.md', '测试正文')
+    await expect(failure).rejects.toMatchObject({ status: 403, message: expect.stringContaining('GitHub 写入失败 (403)') })
+    await expect(failure).rejects.not.toThrow(new RegExp(body.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
 })
 
 it('checks commit ancestry in the correct direction', async () => {
