@@ -25,8 +25,11 @@ function encode(data: Uint8Array) {
 }
 
 export class GitHubError extends Error {
-  constructor(readonly status: number) {
-    super(`GitHub 请求失败 (${status})`)
+  constructor(readonly status: number, detail?: string, action = '请求') {
+    const advice = status === 403
+      ? '请检查令牌的仓库范围和 Contents 写权限、组织审批及分支规则；若 GitHub 提示限流，请稍后重试。'
+      : ''
+    super([`GitHub ${action}失败 (${status})`, detail, advice].filter(Boolean).join(' · '))
   }
 }
 
@@ -64,7 +67,20 @@ export class GitHub {
       },
       body: data ? JSON.stringify(data) : undefined,
     })
-    if (!response.ok) throw new GitHubError(response.status)
+    if (!response.ok) {
+      let detail: string | undefined
+      if (/\bjson\b/i.test(response.headers.get('Content-Type') || '')) {
+        try {
+          const error: unknown = await response.json()
+          if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+            detail = error.message.replaceAll(this.#token, '[令牌已隐藏]')
+              .replace(/\b(?:github_pat_[\w-]+|gh[pousr]_[\w-]+)\b/g, '[令牌已隐藏]')
+              .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 300)
+          }
+        } catch { /* Ignore unrecognized error bodies. */ }
+      }
+      throw new GitHubError(response.status, detail, method === 'GET' ? '请求' : '写入')
+    }
     return response.status === 204 ? undefined as T : response.json()
   }
 
