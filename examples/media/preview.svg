@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="280" viewBox="0 0 680 280" role="img" aria-labelledby="title">
+  <title id="title">本地预览命令输出示意</title>
+  <rect x="16" y="16" width="648" height="248" rx="13" fill="#302e29"/>
+  <path d="M16 60h648" stroke="#73695b"/>
+  <circle cx="38" cy="38" r="5" fill="#e4ab81"/>
+  <circle cx="57" cy="38" r="5" fill="#d8c8a5"/>
+  <circle cx="76" cy="38" r="5" fill="#9fbbac"/>
+  <g font-family="monospace" font-size="21" fill="#eee8da">
+    <text x="45" y="110">$ npm run preview</text>
+    <text x="45" y="167">Local: http://localhost:4173/</text>
+    <text x="45" y="221" fill="#b8cfc1">Ready to read.</text>
+  </g>
+</svg>
