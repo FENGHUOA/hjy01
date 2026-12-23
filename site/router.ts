@@ -4,13 +4,13 @@ import {offline} from './services/repository'
 import {importFile} from './services/drafts'
 import {button,el,failure,link,message,missing,toast,type Page} from './components/ui'
 import {navbar} from './components/navbar'
-import {home,documents} from './views/shelf'
+import {home,documents,searchPage} from './views/shelf'
 import {read} from './views/reader'
 import {choose,edit,editor} from './views/editor'
 import {settings,draftList,trash} from './views/manage'
 
 type View=(query:URLSearchParams)=>Page|Promise<Page>
-const views:Record<string,View>={home,documents,about:q=>read('',q,true)}
+const views:Record<string,View>={search:searchPage,home,documents,about:q=>read('',q,true)}
 const main=document.querySelector('main')!
 let page:Page|undefined, last='',active='',version=0
 async function route() {
