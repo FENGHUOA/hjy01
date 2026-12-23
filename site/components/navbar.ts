@@ -93,6 +93,6 @@ export function navbar(key:string,resetSearch=false) {
     tools.append(settings)
   }
   const writer=Boolean(api())
-  const mode=authorEntry ? el('small','mode',icon(writer?Pencil:BookOpen,16),writer?'当前为作者模式':'当前为阅读模式') : null
-  document.querySelector('#bar')!.replaceChildren(el('div','wrap top',brand,nav,...(mode?[mode]:[]),tools))
+  const mode=el('small','mode',icon(writer?Pencil:BookOpen,16),writer?'当前为作者模式':'当前为阅读模式')
+  document.querySelector('#bar')!.replaceChildren(el('div','wrap top',brand,nav,mode,tools))
 }

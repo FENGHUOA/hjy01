@@ -55,8 +55,13 @@ const readGo=async hash=>{await page.goto(base+hash)}
 const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),page.url())
 try {
   await readGo('#/');await page.waitForSelector('.home')
-  assert.equal(await page.locator('.mode, a[href="#/settings"], input[type=password]').count(),0)
+  assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
+  assert.equal(await page.locator('a[href="#/settings"], input[type=password]').count(),0)
   assert.doesNotMatch(await page.locator('.home .empty').innerText(),/令牌|设置|写作/)
+  for(const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:850});await fit()
+    await readGo('#/docs');await page.waitForSelector('.documents');await fit()
+  }
   await go('#/');await page.waitForSelector('.home');await page.waitForFunction(()=>document.querySelector('.avatar')?.textContent==='R')
   assert.equal(await page.locator('.avatar').textContent(),'R')
   assert.equal(await page.locator('.address').innerText(),'github.com/reader-fixture')
@@ -150,7 +155,8 @@ try {
   assert.equal(await page.locator('.mode').innerText(),'当前为作者模式')
   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted)
   await readGo('#/docs');await page.waitForSelector('.documents')
-  assert.equal(await page.locator('.mode, a[href="#/settings"], #import-toggle, input[type=password]').count(),0)
+  assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
+  assert.equal(await page.locator('a[href="#/settings"], #import-toggle, input[type=password]').count(),0)
   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted,'Both paths share sessionStorage')
   await readGo('#/settings');await page.waitForSelector('.manage')
   assert.equal(await page.locator('input[type=password], a[href="#/drafts"], a[href="#/trash"]').count(),0)
@@ -183,7 +189,12 @@ try {
   }
   await page.setViewportSize({width:1280,height:850})
   const imports=[
-    {index:0,extension:'md',name:'导入 Markdown.md',contents:Buffer.from('---\ntitle: 导入的笔记\ndeleted: true\ndeletedAt: 2020-01-01T00:00:00.000Z\n---\nMD 正文'),body:'MD 正文',title:'导入的笔记'},
+    {index:0,extension:'md',name:'导入 Markdown.md',contents:Buffer.from('---
+title: 导入的笔记
+deleted: true
+deletedAt: 2020-01-01T00:00:00.000Z
+---
+MD 正文'),body:'MD 正文',title:'导入的笔记'},
     {index:1,extension:'txt',name:'纯文本.txt',contents:Buffer.from('TXT 正文'),body:'TXT 正文',title:'纯文本'},
     {index:2,extension:'docx',name:'Word 文档.docx',contents:Buffer.from(docx),body:'Word 导入成功',title:'Word 文档'}
   ]
@@ -223,7 +234,11 @@ try {
   await go('#/new')
   await page.locator('.option').first().click();await page.waitForSelector('.editor')
   await page.locator('.title').fill('终端笔记')
-  await page.locator('.work textarea').fill('命令说明\n\n```bash\n$ git status --short\n```')
+  await page.locator('.work textarea').fill('命令说明
+
+```bash
+$ git status --short
+```')
   await page.waitForSelector('.terminal');await page.reload();await page.waitForSelector('.terminal')
   assert.equal(await page.locator('.title').inputValue(),'终端笔记')
   await page.locator('.editor-head .primary').click();await page.waitForSelector('.reader')
@@ -232,7 +247,8 @@ try {
   assert.equal(await page.locator('.documents .card').count(),0,'Reader must not merge unpublished IndexedDB updates')
   await readGo('#/');await page.waitForSelector('.home')
   assert.equal(await page.locator('.home .card').count(),0)
-  assert.equal(await page.locator('.mode, [href="#/settings"]').count(),0)
+  assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
+  assert.equal(await page.locator('[href="#/settings"]').count(),0)
   await go('#/');await page.waitForSelector('.home .card')
   await page.locator('#search-toggle').click()
   const searchInput=page.locator('#modal-search')
@@ -279,7 +295,9 @@ try {
   await page.waitForSelector('.documents .empty');await go('#/trash');await page.getByText('恢复',{exact:true}).click()
   await page.waitForSelector('.reader');assert.equal(uploads,4)
   await go('#/new');await page.locator('.option').last().click();await page.waitForSelector('.editor')
-  await page.locator('.work textarea').fill('## 截图\n\n')
+  await page.locator('.work textarea').fill('## 截图
+
+')
   await page.locator('.work textarea').evaluate(async body=>{
     const canvas=document.createElement('canvas'); canvas.width=1600;canvas.height=800
     const ctx=canvas.getContext('2d'), image=ctx.createImageData(1600,800)
@@ -333,7 +351,8 @@ try {
   await root.evaluate(()=>sessionStorage.setItem('notes:root-fixture/root-fixture.github.io:main:pat','github_pat_fixture'))
   await root.reload();await root.locator('.mode').getByText('当前为作者模式').waitFor()
   await root.goto('https://root-fixture.github.io/#/settings');await root.locator('.manage').waitFor()
-  assert.equal(await root.locator('.mode, input[type=password]').count(),0,'Username root stays read-only with a shared PAT')
+  assert.equal(await root.locator('.mode').innerText(),'当前为阅读模式')
+  assert.equal(await root.locator('input[type=password]').count(),0,'Username root stays read-only with a shared PAT')
   await root.close()
 
   const named=await browser.newPage()
@@ -350,7 +369,8 @@ try {
   assert.equal(await named.locator('input[type=password]').count(),0,'A repository named mxy is not the author entrance')
   await named.evaluate(()=>sessionStorage.setItem('notes:repo-fixture/mxy:main:pat','github_pat_fixture'))
   await named.goto('https://repo-fixture.github.io/mxy/#/docs');await named.locator('.documents').waitFor()
-  assert.equal(await named.locator('.mode, #import-toggle').count(),0)
+  assert.equal(await named.locator('.mode').innerText(),'当前为阅读模式')
+  assert.equal(await named.locator('#import-toggle').count(),0)
   await named.goto('https://repo-fixture.github.io/mxy/mxy/#/settings');await named.locator('.manage').waitFor()
   assert.match(await named.locator('.manage').innerText(),/repo-fixture\/mxy · main/)
   assert.equal(await named.locator('.mode').innerText(),'当前为作者模式')
