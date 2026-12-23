@@ -1,7 +1,6 @@
 import { ArrowRight, ArrowUpRight, CalendarDays, CodeXml, Feather, Images, Plus, Search, Settings, Trash2, Files, Leaf, FileText, Github } from 'lucide'
 import { config, github, profile, url } from '../config'
 import { button,date,el,icon,input,link,picture, type Page } from '../components/ui'
-import { headerSearchInput } from '../components/navbar'
 import { api } from '../services/auth'
 import { articles, imageResolver } from '../services/repository'
 import { search } from '../services/search'
@@ -61,37 +60,6 @@ export function home():Page {
   const more=link('全部文档','#/docs','ink more'); more.append(icon(ArrowRight))
   const feed=el('section','feed',title,...(all.length?all.slice(0,config.homeRecentCount).map(e=>card(e,images.src)):[empty()]),more)
   return {node:el('div','home',feed,identity()),dispose:images.release}
-}
-export function searchPage(params:URLSearchParams):Page {
-  const all=articles(), images=imageResolver()
-  const count=el('span','count')
-  const title=el('div','row heading',icon(Search,25),el('h1','','搜索文章'),count)
-  const query=headerSearchInput()!
-  query.value=(params.get('q')||'').slice(0,180)
-  const results=el('div','results')
-  const node=el('section','documents search-page',title)
-  if(all.length>500) node.append(el('p','muted','已有 500 多篇笔记，检索变慢时可考虑 FlexSearch。'))
-  node.append(results)
-  function draw() {
-    const q=query.value.trim()
-    if(!q) {
-      count.textContent=''
-      results.replaceChildren(el('p','sheet empty','输入关键词，搜索标题、标签、正文或命令。'))
-      return
-    }
-    const hits=search(all,new URLSearchParams({q}))
-    count.textContent=`找到 ${hits.length} 篇`
-    results.replaceChildren(...hits.map(h=>card(h.entry,images.src,q,h.snippet)))
-    if(!hits.length) results.append(el('p','sheet empty',all.length?'没有找到匹配的文章，试试别的关键词。':'这里还没有文章可以搜索。'))
-  }
-  function onInput() {
-    const q=query.value.trim()
-    history.replaceState(null,'',`#/search${q?'?'+new URLSearchParams({q}):''}`)
-    draw()
-  }
-  query.oninput=onInput
-  draw()
-  return {node,dispose:()=>{if(query.oninput===onInput)query.oninput=null;images.release()}}
 }
 export function documents(params:URLSearchParams):Page {
   const all=articles(), images=imageResolver()
