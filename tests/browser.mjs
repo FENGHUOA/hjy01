@@ -49,13 +49,23 @@ try {
   assert.equal(await page.locator('.avatar').innerText(),'R')
   assert.equal(await page.locator('.address').innerText(),'github.com/reader-fixture')
   assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
+  assert.deepEqual(await page.locator('#bar nav a').allTextContents(),['搜索','首页','文档','关于'])
   for(const width of [320,390,768,900,1280]) {
     await page.setViewportSize({width,height:850})
-    for(const [hash,selector] of [['#/','.home'],['#/about','.prose'],['#/docs','.documents'],['#/settings','.manage']]) {
+    for(const [hash,selector] of [['#/search','.search-page'],['#/','.home'],['#/about','.prose'],['#/docs','.documents'],['#/settings','.manage']]) {
       await go(hash);await page.waitForSelector(selector);await fit()
       assert.equal(await page.locator('[href="#/new"]').count(),0)
     }
+    if(width===320) {
+      await page.locator('nav a[href="#/search"]').click();await page.waitForSelector('.search-page');await fit()
+      await page.locator('nav a[href="#/about"]').click();await page.waitForSelector('.prose');await fit()
+    }
   }
+  await go('#/search');await page.waitForSelector('.search-page')
+  assert.equal(await page.locator('#bar nav a[href="#/search"]').getAttribute('aria-current'),'page')
+  assert.equal(await page.locator('.search-page .card').count(),0)
+  assert.match(await page.locator('.search-page .empty').innerText(),/输入关键词/)
+  await go('#/settings');await page.waitForSelector('.manage')
   // A prior release stored the PAT in localStorage. Only this repository's old key is removed.
   await page.evaluate(([current,other])=>{
     localStorage.setItem(current,'github_pat_old')
@@ -105,6 +115,24 @@ $ git status --short
   assert.equal(await page.locator('.title').inputValue(),'终端笔记')
   await page.locator('.editor-head .primary').click();await page.waitForSelector('.reader')
   const article=page.url();await page.reload();await page.waitForSelector('.reader .terminal')
+  await go('#/search');await page.waitForSelector('.search-page')
+  assert.equal(await page.locator('.search-page .card').count(),0)
+  const searchInput=page.locator('.search-page input[type=search]')
+  await searchInput.fill('--short')
+  assert.equal(new URL(page.url()).hash,'#/search?q=--short')
+  await page.waitForSelector('.search-page .card mark')
+  assert.match(await page.locator('.search-page .card').innerText(),/终端笔记/)
+  assert.equal(await page.locator('.search-page .count').innerText(),'找到 1 篇')
+  await page.reload();await page.waitForSelector('.search-page .card mark')
+  assert.equal(await searchInput.inputValue(),'--short')
+  await searchInput.fill('绝不存在的关键词');await page.waitForSelector('.search-page .empty')
+  assert.equal(await page.locator('.search-page .card').count(),0)
+  await searchInput.fill('   ')
+  assert.equal(new URL(page.url()).hash,'#/search')
+  assert.equal(await page.locator('.search-page .card').count(),0)
+  await go('#/search?q=%E7%BB%88%E7%AB%AF');await page.waitForSelector('.search-page .card mark')
+  await page.locator('.search-page .card').click();await page.waitForSelector('.reader')
+  assert.equal(page.url(),article)
   await go('#/docs?q=--short&type=note');await page.waitForSelector('.card mark')
   await page.reload();await page.waitForSelector('.card mark');await page.locator('.card').click()
   await page.waitForSelector('.reader');assert.equal(page.url(),article)
@@ -137,6 +165,9 @@ $ git status --short
   await page.getByRole('button',{name:'清除本地令牌'}).click()
   await page.locator('.mode').getByText('当前为阅读模式').waitFor()
   assert.deepEqual(await page.evaluate(key=>({local:localStorage.getItem(key),session:sessionStorage.getItem(key)}),tokenKey),{local:null,session:null})
+  assert.equal(await page.locator('[href="#/new"]').count(),0)
+  await go('#/search?q=--short');await page.waitForSelector('.search-page .card mark');await fit()
+  assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
   assert.equal(await page.locator('[href="#/new"]').count(),0)
   await go('#/drafts');await page.waitForSelector('.manage .panel')
   assert.equal(await page.getByText('重新提交').count(),0)
