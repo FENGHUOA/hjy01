@@ -1,4 +1,4 @@
-import { BookOpen, Moon, Settings, Sun } from 'lucide'
+import { BookOpen, Moon, Pencil, Settings, Sun } from 'lucide'
 import { config,url } from '../config'
 import { el,icon,link,picture,setTheme,tool } from './ui'
 import { api } from '../services/auth'
@@ -15,6 +15,7 @@ export function navbar(key:string) {
   const settings=link('','#/settings','tool',Settings); settings.title='设置'; settings.setAttribute('aria-label','设置')
   if(key==='settings') settings.classList.add('selected')
   const tools=el('div','tools',tool(dark?Sun:Moon,dark?'切换浅色':'切换深色',()=>setTheme(dark?'light':'dark')),settings)
-  const read=el('small','mode',icon(BookOpen,16),'当前为阅读模式')
-  document.querySelector('#bar')!.replaceChildren(el('div','wrap top',brand,nav,...(api()?[]:[read]),tools))
+  const writer=Boolean(api())
+  const mode=el('small','mode',icon(writer?Pencil:BookOpen,16),writer?'当前为作者模式':'当前为阅读模式')
+  document.querySelector('#bar')!.replaceChildren(el('div','wrap top',brand,nav,mode,tools))
 }
