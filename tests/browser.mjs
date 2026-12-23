@@ -48,6 +48,7 @@ try {
   await go('#/');await page.waitForSelector('.home');await page.waitForSelector('.avatar img',{state:'detached'})
   assert.equal(await page.locator('.avatar').innerText(),'R')
   assert.equal(await page.locator('.address').innerText(),'github.com/reader-fixture')
+  assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
   for(const width of [320,390,768,900,1280]) {
     await page.setViewportSize({width,height:850})
     for(const [hash,selector] of [['#/','.home'],['#/about','.prose'],['#/docs','.documents'],['#/settings','.manage']]) {
@@ -80,14 +81,17 @@ try {
     await pat.press('ControlOrMeta+v')
     assert.ok(await pat.evaluate((field,text)=>field.value===text,sample),`Native paste failed at ${width}px`)
     assert.match(await page.locator('#pat-hint').innerText(),/已输入 · 尚未验证/)
+    assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
     assert.deepEqual(await page.evaluate(key=>({local:localStorage.getItem(key),session:sessionStorage.getItem(key)}),tokenKey),{local:null,session:null})
   }
   await page.evaluate(()=>navigator.clipboard.writeText(''))
   console.log('OK: native paste and replace in masked PAT input, 320px and 1280px')
   await page.getByRole('button',{name:'验证并保存',exact:true}).click()
   await page.waitForSelector('a[href="#/drafts"]')
+  assert.equal(await page.locator('.mode').innerText(),'当前为作者模式')
   assert.deepEqual(await page.evaluate(key=>({local:localStorage.getItem(key),session:sessionStorage.getItem(key)}),tokenKey),{local:null,session:submitted})
   await page.reload();await page.waitForSelector('a[href="#/drafts"]')
+  assert.equal(await page.locator('.mode').innerText(),'当前为作者模式')
   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted)
   await go('#/new')
   await page.locator('.option').first().click();await page.waitForSelector('.editor')
