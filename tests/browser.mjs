@@ -9,6 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||u
 const page=await browser.newPage({viewport:{width:1280,height:850}})
 page.setDefaultTimeout(6500)
 const base='https://reader-fixture.github.io/notes/'
+const authorBase=base+'mxy/'
 const tokenKey='notes:reader-fixture/notes:main:pat'
 const otherTokenKey='notes:other/notes:main:pat'
 const errors=[]
@@ -27,7 +28,8 @@ const types={js:'text/javascript',css:'text/css',html:'text/html',json:'applicat
 await page.route('**/*',async r=>{
   const req=r.request(),url=req.url(),path=pathOf(url)
   if(url.startsWith(base)) {
-    const file=path.slice('/notes/'.length)||'index.html'
+    const relative=path.slice('/notes/'.length)
+    const file=relative ? relative.endsWith('/') ? relative+'index.html' : relative : 'index.html'
     if(file==='index.json')return r.fulfill({json:index})
     if(file.startsWith('docs/')&&file!=='docs/about.md'&&published)return r.fulfill({body:published.markdown})
     return r.fulfill({path:'dist/'+file,contentType:types[file.split('.').at(-1)]})
@@ -48,13 +50,18 @@ await page.route('**/*',async r=>{
   if(path.includes('/compare/'))return r.fulfill({json:{status:'behind'}})
   return r.fulfill({status:404})
 })
-const go=async hash=>{await page.goto(base+hash)}
+const go=async hash=>{await page.goto(authorBase+hash)}
+const readGo=async hash=>{await page.goto(base+hash)}
 const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),page.url())
 try {
-  await go('#/');await page.waitForSelector('.home');await page.waitForSelector('.avatar img',{state:'detached'})
-  assert.equal(await page.locator('.avatar').innerText(),'R')
+  await readGo('#/');await page.waitForSelector('.home')
+  assert.equal(await page.locator('.mode, a[href="#/settings"], input[type=password]').count(),0)
+  assert.doesNotMatch(await page.locator('.home .empty').innerText(),/令牌|设置|写作/)
+  await go('#/');await page.waitForSelector('.home');await page.waitForFunction(()=>document.querySelector('.avatar')?.textContent==='R')
+  assert.equal(await page.locator('.avatar').textContent(),'R')
   assert.equal(await page.locator('.address').innerText(),'github.com/reader-fixture')
   assert.equal(await page.locator('.mode').innerText(),'当前为阅读模式')
+  assert.equal(await page.locator('.brand img').getAttribute('src'),base+'notebook.svg')
   assert.deepEqual(await page.locator('#bar nav').locator('a,button').allTextContents(),['搜索','首页','文档','关于'])
   for(const width of [320,390,768,900,1150,1151,1280]) {
     await page.setViewportSize({width,height:850})
@@ -142,6 +149,16 @@ try {
   await page.reload();await page.waitForSelector('a[href="#/drafts"]')
   assert.equal(await page.locator('.mode').innerText(),'当前为作者模式')
   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted)
+  await readGo('#/docs');await page.waitForSelector('.documents')
+  assert.equal(await page.locator('.mode, a[href="#/settings"], #import-toggle, input[type=password]').count(),0)
+  assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted,'Both paths share sessionStorage')
+  await readGo('#/settings');await page.waitForSelector('.manage')
+  assert.equal(await page.locator('input[type=password], a[href="#/drafts"], a[href="#/trash"]').count(),0)
+  assert.doesNotMatch(await page.locator('.manage').innerText(),/令牌|写入权限|草稿/)
+  for(const hash of ['#/new','#/edit/about','#/edit-about','#/drafts','#/drafts/unknown','#/trash']) {
+    await readGo(hash);await page.locator('main .empty h1').waitFor()
+    assert.equal(await page.locator('.editor, input[type=password]').count(),0)
+  }
   for(const width of [320,1280]) {
     await page.setViewportSize({width,height:850});await go('#/docs');await page.waitForSelector('#import-toggle')
     assert.deepEqual(await page.locator('.documents .heading .btn').allTextContents(),['导入','记一篇'])
@@ -211,7 +228,12 @@ try {
   assert.equal(await page.locator('.title').inputValue(),'终端笔记')
   await page.locator('.editor-head .primary').click();await page.waitForSelector('.reader')
   const article=page.url();await page.reload();await page.waitForSelector('.reader .terminal')
-  await go('#/');await page.waitForSelector('.home')
+  await readGo('#/docs');await page.waitForSelector('.documents .empty')
+  assert.equal(await page.locator('.documents .card').count(),0,'Reader must not merge unpublished IndexedDB updates')
+  await readGo('#/');await page.waitForSelector('.home')
+  assert.equal(await page.locator('.home .card').count(),0)
+  assert.equal(await page.locator('.mode, [href="#/settings"]').count(),0)
+  await go('#/');await page.waitForSelector('.home .card')
   await page.locator('#search-toggle').click()
   const searchInput=page.locator('#modal-search')
   await searchInput.fill('--short')
@@ -287,6 +309,53 @@ try {
   await go('#/drafts');await page.waitForSelector('.manage .panel')
   assert.equal(await page.getByText('重新提交').count(),0)
   assert.ok(await page.getByRole('button',{name:'下载 .md'}).count(),'Clearing the PAT must retain the IndexedDB draft')
+  await readGo('#/drafts');await page.locator('main .empty h1').waitFor()
+  assert.equal(await page.getByRole('button',{name:'下载 .md'}).count(),0)
+  await go('#/drafts');await page.getByRole('button',{name:'下载 .md'}).first().waitFor()
+  const [backup]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'下载 .md'}).first().click()])
+  assert.match(backup.suggestedFilename(),/\.md$/)
+
+  const root=await browser.newPage()
+  root.on('pageerror',e=>errors.push(e.message))
+  await root.route('**/*',async r=>{
+    const url=r.request().url(), path=pathOf(url)
+    if(!url.startsWith('https://root-fixture.github.io/'))return r.abort()
+    const file=path==='/'?'index.html':path.endsWith('/')?path.slice(1)+'index.html':path.slice(1)
+    if(file==='index.json')return r.fulfill({json:index})
+    return r.fulfill({path:'dist/'+file,contentType:types[file.split('.').at(-1)]})
+  })
+  await root.goto('https://root-fixture.github.io/#/settings');await root.locator('.manage').waitFor()
+  assert.equal(await root.locator('input[type=password]').count(),0)
+  await root.goto('https://root-fixture.github.io/mxy/#/');await root.locator('.home').waitFor()
+  await root.goto('https://root-fixture.github.io/mxy/index.html#/settings');await root.locator('input[type=password]').waitFor()
+  assert.equal(await root.locator('.brand img').getAttribute('src'),'https://root-fixture.github.io/notebook.svg')
+  assert.match(await root.locator('.manage').innerText(),/root-fixture\/root-fixture\.github\.io/)
+  await root.evaluate(()=>sessionStorage.setItem('notes:root-fixture/root-fixture.github.io:main:pat','github_pat_fixture'))
+  await root.reload();await root.locator('.mode').getByText('当前为作者模式').waitFor()
+  await root.goto('https://root-fixture.github.io/#/settings');await root.locator('.manage').waitFor()
+  assert.equal(await root.locator('.mode, input[type=password]').count(),0,'Username root stays read-only with a shared PAT')
+  await root.close()
+
+  const named=await browser.newPage()
+  named.on('pageerror',e=>errors.push(e.message))
+  await named.route('**/*',async r=>{
+    const url=r.request().url(),path=pathOf(url)
+    if(!url.startsWith('https://repo-fixture.github.io/mxy/'))return r.abort()
+    const relative=path.slice('/mxy/'.length)
+    const file=relative ? relative.endsWith('/') ? relative+'index.html' : relative : 'index.html'
+    if(file==='index.json')return r.fulfill({json:index})
+    return r.fulfill({path:'dist/'+file,contentType:types[file.split('.').at(-1)]})
+  })
+  await named.goto('https://repo-fixture.github.io/mxy/index.html#/settings');await named.locator('.manage').waitFor()
+  assert.equal(await named.locator('input[type=password]').count(),0,'A repository named mxy is not the author entrance')
+  await named.evaluate(()=>sessionStorage.setItem('notes:repo-fixture/mxy:main:pat','github_pat_fixture'))
+  await named.goto('https://repo-fixture.github.io/mxy/#/docs');await named.locator('.documents').waitFor()
+  assert.equal(await named.locator('.mode, #import-toggle').count(),0)
+  await named.goto('https://repo-fixture.github.io/mxy/mxy/#/settings');await named.locator('.manage').waitFor()
+  assert.match(await named.locator('.manage').innerText(),/repo-fixture\/mxy · main/)
+  assert.equal(await named.locator('.mode').innerText(),'当前为作者模式')
+  await named.close()
+
   assert.deepEqual(errors,[])
   console.log('OK: subpath, navigation, 320–1280px, settings, IndexedDB, publish, search, edit, trash/restore, paste/compress, lightbox, read-only fallback')
 } catch(error) {console.error(page.url(),await page.locator('body').textContent(),errors);throw error}

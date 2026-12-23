@@ -1,5 +1,5 @@
 import { Check, Download, Files, Link2, Pencil, Plus, RotateCcw, Trash2, ShieldAlert } from 'lucide'
-import { github,ready,repoURL,config } from '../config'
+import { authorEntry,github,ready,repoURL,config } from '../config'
 import { api,authorize,clearToken } from '../services/auth'
 import { clearCache,drafts,dropDraft } from '../services/storage'
 import { abandonJob,download,copyPR } from '../services/drafts'
@@ -17,6 +17,10 @@ export async function settings():Promise<Page> {
     modes.replaceChildren(...Object.entries({light:'浅色',dark:'深色',system:'跟随系统'}).map(([value,name])=>button(name,()=>setTheme(value),'btn'+(theme()===value?' chosen':''),theme()===value?Check:undefined)))
   }
   choices(); window.addEventListener('theme',choices)
+  if(!authorEntry) {
+    node.append(el('section','sheet panel',el('h2','','外观'),modes),el('section','sheet panel',el('h2','','本地数据'),button('清理正文与索引缓存',async()=>{await clearCache();toast('已清理缓存。')},'ink')))
+    return {node,dispose:()=>window.removeEventListener('theme',choices)}
+  }
   const form=el('section','sheet panel',el('h2','','GitHub 写入权限'),el('p','',writer?'当前标签页会话已授权 · 作者模式':'当前为阅读模式'))
   form.append(ready?link(`${github.username}/${github.repo} · ${github.branch} ↗`,repoURL,'ink'):el('p','danger','尚未配置仓库。通过 GitHub Actions 构建会自动读取仓库信息；本地使用请填写 site.config.json。'))
   const secret=input('粘贴 Fine-grained PAT','','password'); secret.autocomplete='off'; secret.spellcheck=false

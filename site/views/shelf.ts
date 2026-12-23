@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUpRight, CalendarDays, CodeXml, Feather, Images, Plus, Search, Settings, Trash2, Files, Leaf, FileText, Github, Upload, X } from 'lucide'
-import { config, github, profile, url } from '../config'
+import { authorEntry,config, github, profile, url } from '../config'
 import { button,date,el,icon,input,link,message,picture,tool, type Page } from '../components/ui'
 import { api } from '../services/auth'
 import { importFile } from '../services/drafts'
@@ -35,12 +35,12 @@ function card(e:Entry,src:(path:string)=>string,q='',snippet='') {
 }
 function identity() {
   const username=github.username
-  const handle=username?profile:'#/settings'
+  const handle=username?profile:authorEntry?'#/settings':'#/'
   const avatar=link('',handle,'avatar')
   const img=picture(username?`${profile}.png?size=240`:url('hills.svg'),username||'山间落日')
   img.onerror=()=>avatar.replaceChildren(username.slice(0,1).toUpperCase()||'闲')
   avatar.append(img)
-  const address=link(username?`github.com/${username}`:'配置 GitHub 身份',handle,'address',Github)
+  const address=link(username?`github.com/${username}`:authorEntry?'配置 GitHub 身份':config.site.title,handle,'address',Github)
   address.append(icon(ArrowUpRight,14))
   const text=el('div','profile-info',el('h2','',username||config.site.title),address)
   if(github.bio) text.append(el('p','',github.bio))
@@ -52,7 +52,10 @@ function empty() {
     el('h2','',writer?'这里还什么都没有 —— 随手记第一篇':'笔记本刚刚翻开'),
     el('p','',writer?'选个模板，写两行说明，贴一段命令，就可以发布了。':'这里还什么都没有，第一篇笔记还在路上。'))
   if(writer) paper.append(link('记一篇','#/new','btn primary',Plus),el('small','','也可以拖一个 .md 文件到这里'))
-  else paper.append(link('先去看看关于','#/about','btn primary',ArrowRight),el('small','','如果你是站主，去',link('设置','#/settings','ink',Settings),'填入 GitHub 令牌即可开始写作。'))
+  else {
+    paper.append(link('先去看看关于','#/about','btn primary',ArrowRight))
+    if(authorEntry) paper.append(el('small','','去',link('设置','#/settings','ink',Settings),'填入 GitHub 令牌即可开始写作。'))
+  }
   return paper
 }
 export function home():Page {

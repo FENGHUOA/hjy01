@@ -1,4 +1,4 @@
-import {config} from './config'
+import {authorEntry,config} from './config'
 import {api} from './services/auth'
 import {offline} from './services/repository'
 import {importFile} from './services/drafts'
@@ -32,6 +32,7 @@ async function route() {
   try {
     if(tab && Object.hasOwn(views,tab.key)) result=await views[tab.key](params)
     else if(key==='docs'&&id) result=await read(decodeURIComponent(id),params)
+    else if(!authorEntry && ['new','drafts','edit','edit-about','trash'].includes(key)) result=missing()
     else if(key==='settings') result=await settings()
     else if(route==='#/drafts') result=await draftList()
     else if(!api()&&['new','drafts','edit','edit-about','trash'].includes(key)) result=await settings()

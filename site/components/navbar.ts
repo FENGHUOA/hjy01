@@ -1,5 +1,5 @@
 import { BookOpen, Moon, Pencil, Search, Settings, Sun, X } from 'lucide'
-import { config,url } from '../config'
+import { authorEntry,config,url } from '../config'
 import { el,icon,input,link,picture,setTheme,tool } from './ui'
 import { api } from '../services/auth'
 import { articles } from '../services/repository'
@@ -86,10 +86,13 @@ export function navbar(key:string,resetSearch=false) {
     }
   }
   const dark=document.documentElement.dataset.theme==='dark'
-  const settings=link('','#/settings','tool',Settings); settings.title='设置'; settings.setAttribute('aria-label','设置')
-  if(key==='settings')settings.classList.add('selected')
-  const tools=el('div','tools',tool(dark?Sun:Moon,dark?'切换浅色':'切换深色',()=>setTheme(dark?'light':'dark')),settings)
+  const tools=el('div','tools',tool(dark?Sun:Moon,dark?'切换浅色':'切换深色',()=>setTheme(dark?'light':'dark')))
+  if(authorEntry) {
+    const settings=link('','#/settings','tool',Settings); settings.title='设置'; settings.setAttribute('aria-label','设置')
+    if(key==='settings')settings.classList.add('selected')
+    tools.append(settings)
+  }
   const writer=Boolean(api())
-  const mode=el('small','mode',icon(writer?Pencil:BookOpen,16),writer?'当前为作者模式':'当前为阅读模式')
-  document.querySelector('#bar')!.replaceChildren(el('div','wrap top',brand,nav,mode,tools))
+  const mode=authorEntry ? el('small','mode',icon(writer?Pencil:BookOpen,16),writer?'当前为作者模式':'当前为阅读模式') : null
+  document.querySelector('#bar')!.replaceChildren(el('div','wrap top',brand,nav,...(mode?[mode]:[]),tools))
 }

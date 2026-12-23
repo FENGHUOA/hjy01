@@ -1,5 +1,5 @@
 import type { Snapshot, Entry, Draft, Delta, Attachment } from '../types'
-import { config,url } from '../config'
+import { authorEntry,config,url } from '../config'
 import { api } from './auth'
 import * as store from './storage'
 import { publish } from './publisher'
@@ -60,7 +60,8 @@ export async function sync() {
   }
   offline = !fresh
   const client = fresh && api()
-  const result = await merge(snapshot,await store.changes().catch(()=>[]),client ? client.isIncluded.bind(client) : undefined)
+  const changes = authorEntry ? await store.changes().catch(()=>[]) : []
+  const result = await merge(snapshot,changes,client ? client.isIncluded.bind(client) : undefined)
   list = result.entries
   overlays = result.active
   if (fresh) await Promise.all(result.retired.map(async d=>{
