@@ -1,6 +1,7 @@
 import { ArrowRight, ArrowUpRight, CalendarDays, CodeXml, Feather, Images, Plus, Search, Settings, Trash2, Files, Leaf, FileText, Github } from 'lucide'
 import { config, github, profile, url } from '../config'
 import { button,date,el,icon,input,link,picture, type Page } from '../components/ui'
+import { headerSearchInput } from '../components/navbar'
 import { api } from '../services/auth'
 import { articles, imageResolver } from '../services/repository'
 import { search } from '../services/search'
@@ -65,11 +66,12 @@ export function searchPage(params:URLSearchParams):Page {
   const all=articles(), images=imageResolver()
   const count=el('span','count')
   const title=el('div','row heading',icon(Search,25),el('h1','','搜索文章'),count)
-  const query=input('搜标题、命令，或者一行报错…',(params.get('q')||'').slice(0,180),'search'); query.maxLength=180
+  const query=headerSearchInput()!
+  query.value=(params.get('q')||'').slice(0,180)
   const results=el('div','results')
   const node=el('section','documents search-page',title)
   if(all.length>500) node.append(el('p','muted','已有 500 多篇笔记，检索变慢时可考虑 FlexSearch。'))
-  node.append(el('div','filterBox',el('label','lookup',icon(Search,21),query)),results)
+  node.append(results)
   function draw() {
     const q=query.value.trim()
     if(!q) {
@@ -82,13 +84,14 @@ export function searchPage(params:URLSearchParams):Page {
     results.replaceChildren(...hits.map(h=>card(h.entry,images.src,q,h.snippet)))
     if(!hits.length) results.append(el('p','sheet empty',all.length?'没有找到匹配的文章，试试别的关键词。':'这里还没有文章可以搜索。'))
   }
-  query.oninput=()=>{
+  function onInput() {
     const q=query.value.trim()
     history.replaceState(null,'',`#/search${q?'?'+new URLSearchParams({q}):''}`)
     draw()
   }
+  query.oninput=onInput
   draw()
-  return {node,dispose:images.release}
+  return {node,dispose:()=>{if(query.oninput===onInput)query.oninput=null;images.release()}}
 }
 export function documents(params:URLSearchParams):Page {
   const all=articles(), images=imageResolver()
