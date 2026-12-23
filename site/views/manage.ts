@@ -16,7 +16,7 @@ export async function settings():Promise<Page> {
     modes.replaceChildren(...Object.entries({light:'浅色',dark:'深色',system:'跟随系统'}).map(([value,name])=>button(name,()=>setTheme(value),'btn'+(theme()===value?' chosen':''),theme()===value?Check:undefined)))
   }
   choices(); window.addEventListener('theme',choices)
-  const form=el('section','sheet panel',el('h2','','GitHub 写入权限'),el('p','',writer?'已保存令牌 · 作者模式':'当前为阅读模式'))
+  const form=el('section','sheet panel',el('h2','','GitHub 写入权限'),el('p','',writer?'当前标签页会话已授权 · 作者模式':'当前为阅读模式'))
   form.append(ready?link(`${github.username}/${github.repo} · ${github.branch} ↗`,repoURL,'ink'):el('p','danger','尚未配置仓库。通过 GitHub Actions 构建会自动读取仓库信息；本地使用请填写 site.config.json。'))
   const secret=input('粘贴 Fine-grained PAT','','password'); secret.autocomplete='off'; secret.spellcheck=false
   secret.autocapitalize='none'
@@ -28,7 +28,7 @@ export async function settings():Promise<Page> {
   function showInputState() {
     result.textContent=''
     hint.textContent=!secret.value.trim() ? '点击输入框后按 Ctrl+V 或 ⌘V，手机可长按粘贴。'
-      : ready ? '已输入 · 尚未验证。点击「验证并保存」后才会保存到本机。'
+      : ready ? '已输入 · 尚未验证。点击「验证并保存」后仅在本标签页会话中使用。'
       : '已输入 · 仓库尚未配置，暂时不能保存。'
   }
   secret.addEventListener('input',showInputState)
@@ -40,7 +40,7 @@ export async function settings():Promise<Page> {
   save.disabled=!ready
   const row=el('div','row',save)
   if(writer) row.append(button('清除本地令牌',()=>{clearToken();location.reload()},'btn danger'))
-  form.append(el('div','warning',el('strong','row',icon(ShieldAlert),'仅供个人使用'),el('p','','请用仅限本仓库的 Fine-grained PAT，权限只开 Contents: Read and write。令牌保存在浏览器，同源站点的脚本也能读取。不要在公共设备保存。'),el('p','','如有泄露，立即前往 GitHub 撤销。清除本地令牌并不会撤销远端权限。'),el('div','row',link('创建令牌 ↗','https://github.com/settings/personal-access-tokens/new','ink'),link('管理与撤销 ↗','https://github.com/settings/personal-access-tokens','ink'))),secret,hint,el('small','muted','验证只检查访问，不试写。实际发布仍需分支允许写入。'),row,result)
+  form.append(el('div','warning',el('strong','row',icon(ShieldAlert),'仅供个人使用'),el('p','','请用仅限本仓库的 Fine-grained PAT，权限只开 Contents: Read and write。令牌仅存于当前标签页会话，关闭后通常清除，但浏览器恢复会话可能保留；同源脚本仍能读取。不要在公共设备输入。'),el('p','','如有泄露，立即前往 GitHub 撤销。清除本地令牌并不会撤销远端权限。'),el('div','row',link('创建令牌 ↗','https://github.com/settings/personal-access-tokens/new','ink'),link('管理与撤销 ↗','https://github.com/settings/personal-access-tokens','ink'))),secret,hint,el('small','muted','验证只检查访问，不试写。实际发布仍需分支允许写入。'),row,result)
   const local=el('section','sheet panel',el('h2','','本地数据'))
   const saved=await drafts().catch(()=>null)
   if(!saved) local.append(el('p','danger','无法访问 IndexedDB，请先允许浏览器保存本站数据。'))
