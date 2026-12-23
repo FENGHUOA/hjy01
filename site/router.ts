@@ -1,5 +1,5 @@
 import {config} from './config'
-import {api,tokenKey} from './services/auth'
+import {api} from './services/auth'
 import {offline} from './services/repository'
 import {importFile} from './services/drafts'
 import {button,el,failure,link,message,missing,toast,type Page} from './components/ui'
@@ -49,7 +49,7 @@ export function run(){
   window.addEventListener('theme',()=>navbar(active))
   window.addEventListener('hashchange',route)
   window.addEventListener('beforeunload',e=>{if(page?.busy?.()){e.preventDefault();e.returnValue=true}})
-  window.addEventListener('storage',e=>{if(e.key===tokenKey||!e.key) {navbar(active);void route()}})
+  window.addEventListener('storage',e=>{if(!e.key) {navbar(active);void route()}})
   window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault()})
   window.addEventListener('drop',e=>{
     e.preventDefault()
