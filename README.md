@@ -5,7 +5,7 @@
 ## 从空仓库上线
 
 1. 在 GitHub 创建一个用于公开阅读的仓库，使用 `main` 分支。把本项目**目录内的源码**放在仓库根目录（包含 `.github/workflows/deploy.yml`、`site/`、`scripts/`、`tests/`、`docs/`、`assets/`、`templates/`、`public/` 和锁文件）。不要上传 `node_modules`、`dist` 或任何令牌。首次搭建需要把代码放进仓库，之后记笔记无需 IDE 或手工 push。
-2. 编辑 `site.config.json` 的 `site.title`、简介、导航、`homeRecentCount`（默认 6）等。`github.username` 与 `github.repo` 默认留空，Actions 构建时从 `GITHUB_REPOSITORY` 获取；直接托管预构建产物时，也会尝试从 `用户名.github.io/仓库名/` 推断。**本地要测试写入、自定义域名手动构建或目标不同**时显式填写这两个字段。它们是仓库 owner 与仓库短名，不是 URL。分支默认 `main`，如需变更同时修改 workflow 的 `push.branches`。目标分支必须允许本人通过 API 直接更新。`aboutPath` 使用同级 `docs/<slug>.md`，如更名请同步移动文件。
+2. 编辑 `site.config.json` 的 `site.title`、简介、导航、`homeRecentCount`（默认 6）等。`github.username` 与 `github.repo` 默认留空，Actions 构建时从 `GITHUB_REPOSITORY` 获取；直接托管预构建产物时，也会尝试从 `用户名.github.io/仓库名/` 推断。**本地要测试写入、自定义域名手动构建或目标不同**时显式填写这两个字段。它们是仓库 owner 与仓库短名，不是 URL。分支默认 `main`，如需变更同时修改 workflow 的 `push.branches`；定时清理工作流仍须保留在 GitHub **默认分支**，并让默认分支的 `site.config.json` 指向实际发布分支。目标分支必须允许本人通过 API 直接更新，也须允许 Actions 写入以完成到期清理。`aboutPath` 使用同级 `docs/<slug>.md`，如更名请同步移动文件。
 3. 仓库 **Settings → Pages → Build and deployment → Source → GitHub Actions**。允许仓库运行 Actions，确认 Pages 环境可从正式分支部署。在 Actions 中选择 **Publish notebook → Run workflow**，或向 `main` 提交一次更改。工作流以 Node 24 执行 `npm ci`、单测、类型检查、Vite 构建和索引生成，上传 `dist/` 并发布。工作流按要求声明 `contents: write`、`pages: write` 与 `id-token: write`；构建不需要个人 PAT，不会把索引反写到源码分支。只部署受信任的源码。
 4. 打开 Settings → Pages 给出的 URL，通常为 `https://<用户名>.github.io/<仓库名>/`。`vite.config.ts` 使用 `base: './'`，正文、图片和索引相对于当前目录解析。路由为 `#/`、`#/docs`、`#/docs/<slug>`、`#/about` 等；`#` 后的内容不发往服务器，刷新不会请求不存在的路径，不需要重写或 404 跳转。请分享带 `#` 的地址。
 5. `docs/about.md` 单独用作关于页，不参与列表。三类示例只在 `templates/`，示例教程图片在 `assets/2026/example/`。首次首页应显示 0 篇和身份卡。没有照片时显示用户名首字母；本地尚未配置用户名时显示山景占位与配置提示，不会冒用别人的账号。
@@ -32,9 +32,9 @@ Pages 只能托管静态文件，不会接收写入。单人自用选择 A：通
 
 1. 在自己的可信设备打开 [GitHub Fine-grained tokens](https://github.com/settings/personal-access-tokens)，选 Generate new token，设置短有效期和对应 Resource owner；Repository access 选 **Only select repositories → 本仓库**；Repository permissions **只开 Contents: Read and write**，保留 GitHub 强制的 Metadata 只读。无需 Workflows、Administration、经典令牌或组织级权限。
 2. 在可信浏览器中直接打开已发布的 HTTPS 站点，进入右上角「设置」，核对目标仓库。点密码框后按 Ctrl+V（macOS 用 ⌘V），或在手机上长按粘贴。输入内容会被圆点遮挡；看到「已输入 · 尚未验证」表示已粘贴，点击「验证并保存」才会将令牌写入本标签页的 `sessionStorage`；当前标签页刷新仍可继续写作，新开的独立标签页需重新验证。若提示仓库未配置，说明粘贴成功但无法保存，请核对部署地址和上面的仓库配置。请勿把令牌发给别人排查，可用普通文字测试粘贴后清空。只验证凭据、仓库和分支能否读取，不会为测试写入制造提交，写权限及分支规则以实际提交为准。无令牌时为阅读模式。访客无需也不应持有作者令牌。
-3. 点「文档 → 记一篇」，选择技术笔记、长文或截图教程，也可在列表或首页拖入**一个** `.md`。修改模板正文、标签等。长文需要摘要和标签。标识只用小写字母、数字、短横线和下划线；插图后或首次发布后锁定。笔记摘要留空时取首个代码块上方的文字。
+3. 点「文档 → 记一篇」，选择技术笔记、长文或截图教程；也可点其左侧「导入」，在弹窗中选择 Markdown（`.md`）、纯文本（`.txt`）或 Word（`.docx`）文件，转换为本地 Markdown 草稿，检查内容和补齐图片后再发布。列表或首页仍可拖入**一个** `.md`。不支持旧版 `.doc`、PDF；复杂 Word 排版可能简化。修改模板正文、标签等。长文需要摘要和标签。标识只用小写字母、数字、短横线和下划线；插图后或首次发布后锁定。笔记摘要留空时取首个代码块上方的文字。
 4. 所有写作先落 IndexedDB。粘贴、拖入或选择截图，使用标准 `![图注](../assets/年份/标识/文件名)`。文件大于 1 MiB 时先通过 Canvas 压缩到长边不超过 1400px，优先 WebP（动态图会成为静态帧）。Markdown 禁止内联图片；只在 API 传输时对文件字节做 Base64 编码。拖入 Markdown 不会自动读取电脑上的其他图片，请手动补齐截图。教程用 `##` 区分步骤，图片单独成段。
-5. 点击「发布」，成功后本浏览器立即显示新文章。刷新仍可见。正文可编辑、二次确认后软删除；「文档 → 回收站」可以恢复。站主可在关于页直接编辑，空文件会显示默认介绍。
+5. 点击「发布」，成功后本浏览器立即显示新文章。刷新仍可见。正文可编辑、二次确认后移入回收站；在移入后 30 天内可从「文档 → 回收站」恢复。满 30 天后的首次成功的每日 GitHub Actions 清理会从当前分支删除该 `.md` 并重新部署网站；图片不会随之删除。站主可在关于页直接编辑，空文件会显示默认介绍。
 
 ### 安全与撤销
 
@@ -50,6 +50,7 @@ Pages 只能托管静态文件，不会接收写入。单人自用选择 A：通
 - 带图的发布先创建 `notes-<UUID>` 临时分支，分次 PUT 新图与 Markdown。核对提交差异后以 `force:false` 快进正式分支，最后删除临时分支。任一步失败保留任务；原基线没变则只重传缺少的文件，已成功的图片按 SHA 复用；基线改变可能需要重建临时分支。一次发布变更需少于 300 个文件（比较 API 限制）。可取消未完成的提交并保留草稿。若网络中断或浏览器数据被清掉，可能需要在 GitHub Branches 核查并手动删除废弃的 `notes-…` 分支；未完成的文件不会单独进入正式分支。不自动清除历史版本的图片。
 - 每次 push 正式分支由 Actions 重建 `index.json`。浏览器用路径合并静态索引和 IndexedDB 已发布增量，正文与新增图片可立即读取；对上内容 SHA 或确认发布提交被部署版本包含后才回收增量。朋友和新设备在 Pages 部署完成后刷新可见。列表检索包括代码和错误堆栈，标题优先；超过 500 篇提示可迁至 FlexSearch。
 - 若写入遇到 401/403/404，请核对令牌有效期、仓库选择、权限、分支限制、API 限流及组织审批。构建失败看仓库 Actions 日志，修复后重新运行，不要重复新建文章。
+- `Publish notebook` 每天尝试清理一次已移入回收站满 30 天的文档，仅限当前分支中仍标记 `deleted: true`、具有有效 `deletedAt` 的 `.md`（排除关于页）。为避免电脑时钟错误或提交失败后的旧删除时间缩短恢复期，文件最近一次 Git 提交也须至少满 30 天；如果后来更新了该文件，实际清理时间会相应推迟。清理提交通过 Actions 自带的短期 `GITHUB_TOKEN` 推送，不依赖浏览器 PAT；失败会中止当次部署，可检查 Actions 日志并手动运行工作流重试。仓库需启用 Actions、允许工作流写入 Contents，分支保护不得禁止该令牌推送。GitHub 定时运行可能延迟，公开仓库长期无活动时可能停用定时工作流；因此不是到期瞬间必删。当前分支和新站点删除文件不等于清除 Git 提交历史、旧版部署、第三方缓存或图片，请勿将回收站用于存放敏感内容。
 
 ## 扩展与边界
 

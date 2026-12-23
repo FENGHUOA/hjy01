@@ -8,7 +8,7 @@ const output = process.argv.includes('--dev') ? '.dev-public' : 'dist'
 const { aboutPath } = JSON.parse(readFileSync('site.config.json', 'utf8'))
 const snapshot: Snapshot = {
   version: 1,
-  sourceCommit: process.env.GITHUB_SHA || '',
+  sourceCommit: process.env.BUILD_SOURCE_COMMIT || process.env.GITHUB_SHA || '',
   generatedAt: new Date().toISOString(),
   documents: []
 }

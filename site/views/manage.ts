@@ -5,6 +5,7 @@ import { clearCache,drafts,dropDraft } from '../services/storage'
 import { abandonJob,download,copyPR } from '../services/drafts'
 import { articles,submit } from '../services/repository'
 import { kinds,type Draft } from '../types'
+import { trashExpiry,trashRetention } from '../shared/retention'
 import { button,el,icon,input,link,theme,setTheme,toast,type Page } from '../components/ui'
 import { toggleDelete } from './reader'
 
@@ -81,8 +82,12 @@ export async function draftList():Promise<Page> {
 }
 export function trash():Page {
   const items=articles(true)
-  const node=el('section','manage',el('h1','','回收站'),el('p','muted','隐藏的文章仍在 GitHub 仓库及提交历史中。'))
-  for(const entry of items) node.append(el('div','sheet panel row',el('strong','',entry.title),button('恢复',()=>toggleDelete(entry),'btn push',RotateCcw)))
+  const node=el('section','manage',el('h1','','回收站'),el('p','muted','移入回收站满 30 天后，GitHub Actions 每日清理当前分支中的文档，并重新发布网站。提交历史和旧缓存不会因此清除。'))
+  for(const entry of items) {
+    const expiry=trashExpiry(entry.deletedAt)
+    const expires=expiry!==undefined ? `移入时间 ${new Date(expiry-trashRetention).toLocaleString('zh-CN')} · 最早 ${new Date(expiry).toLocaleString('zh-CN')} 后清理（文件最近提交也须满 30 天）` : '缺少有效移入时间，不会自动清理'
+    node.append(el('div','sheet panel row',el('div','',el('strong','',entry.title),el('p','muted',expires)),button('恢复',()=>toggleDelete(entry),'btn push',RotateCcw)))
+  }
   if(!items.length) node.append(el('p','sheet empty','回收站是空的。'))
   return {node}
 }

@@ -1,9 +1,11 @@
 import { config,github,repoURL,ready } from '../config'
 import { parse,serialize } from '../shared/documents'
 import { type Entry,type Draft,type Kind,type Meta } from '../types'
-import { getDraft,saveDraft } from './storage'
+import { dropDraft,getDraft,saveDraft } from './storage'
 import { load } from './repository'
 import { api } from './auth'
+import { convertDocument } from './imports'
+import { toast } from '../components/ui'
 import { cancel } from './publisher'
 import note from '../../templates/note.md?raw'
 import essay from '../../templates/essay.md?raw'
@@ -18,18 +20,22 @@ export function makeDraft(type:Kind,raw?:string,entry?:Entry,about=false):Draft 
     title:raw!==undefined?fields.title||entry?.title||'':about?'关于这里':'',summary:raw!==undefined?fields.summary||'':'',deleted:entry?.deleted||false}
   return {id,meta,body:parsed.body,path:about?config.aboutPath:`docs/${slug}.md`,baseSha:entry?.contentSha,attachments:[],saved:0}
 }
-export async function start(d:Draft) {
+export async function start(d:Draft,signal?:AbortSignal) {
+  if(signal?.aborted)return
   await saveDraft(d)
+  if(signal?.aborted) {await dropDraft(d.id);return}
   if(navigator.storage?.persist) void navigator.storage.persist().catch(()=>{})
   location.hash=`#/drafts/${d.id}`
 }
-export async function importFile(file:File) {
-  if(!api()) return
-  if(!/\.md$/i.test(file.name)) throw new Error('请拖入单个 .md 文件。')
-  const raw=await file.text(), parsed=parse(raw)
-  const draft=makeDraft(parsed.meta.type||'note',raw)
-  draft.meta.title ||= file.name.slice(0,-3)
-  await start(draft)
+export async function importFile(file:File,signal?:AbortSignal) {
+  if(!api()) throw new Error('请先在设置中启用作者模式。')
+  const {format,body,warning}=await convertDocument(file)
+  if(signal?.aborted)return
+  const draft=format==='md' ? makeDraft(parse(body).meta.type||'note',body) : makeDraft('note','')
+  if(format!=='md') draft.body=body
+  draft.meta.title ||= file.name.replace(/\.(?:md|txt|docx)$/i,'').slice(0,120)
+  await start(draft,signal)
+  if(warning&&!signal?.aborted)toast(warning)
 }
 export async function fromEntry(entry:Entry) {
   return makeDraft(entry.type,await load(entry),entry,entry.path===config.aboutPath)

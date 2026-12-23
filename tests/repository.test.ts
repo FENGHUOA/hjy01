@@ -27,6 +27,16 @@ describe('索引与草稿事务',()=>{
     expect((await merge(snapshot,[delta],async()=>true)).entries.get(path)).toEqual(old)
     expect((await merge(snapshot,[delta],async()=>{throw Error('offline')})).active).toHaveLength(1)
   })
+  it('部署清理后即使没有 PAT 也不让本地删除增量重新显示',async()=>{
+    const deletedAt='2026-01-01T00:00:00.000Z'
+    const local={...delta,entry:{...delta.entry,deletedAt}}
+    const deployed={...snapshot,documents:[],sourceCommit:'post-prune',generatedAt:'2026-02-01T00:00:00.000Z'}
+    const result=await merge(deployed,[local])
+    expect(result.entries.has(path)).toBe(false)
+    expect(result.retired).toEqual([local])
+    const before=await merge({...deployed,generatedAt:'2026-01-10T00:00:00.000Z'},[local])
+    expect(before.active).toEqual([local])
+  })
   it('拒绝其它标签页的过期版本并原子交接成功的草稿',async()=>{
     const draft:Draft={id:'id',saved:0,path,meta,body:'hello',attachments:[]}
     await saveDraft(draft)

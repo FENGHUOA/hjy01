@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
 permissions:
   contents: write
   pages: write
@@ -16,14 +18,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          persist-credentials: ${{ github.event_name != 'push' }}
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
+      - name: Check out publishing branch
+        if: github.event_name != 'push'
+        run: |
+          branch="$(node -p "require('./site.config.json').github.branch || 'main'")"
+          [[ "$branch" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || exit 1
+          git fetch origin "$branch"
+          git checkout -B "$branch" "origin/$branch"
+          printf 'PUBLISH_BRANCH=%s\n' "$branch" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Remove expired documents
+        if: github.event_name != 'push'
+        run: npx tsx scripts/prune-trash.ts
+      - id: source
+        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - run: npm run build
+        env:
+          BUILD_SOURCE_COMMIT: ${{ steps.source.outputs.sha }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

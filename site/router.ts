@@ -60,6 +60,7 @@ export function run(){
     e.preventDefault()
     if(!api()||!e.dataTransfer?.files.length || page?.leave)return
     if(e.dataTransfer.files.length!==1)return toast('一次只拖入一个 Markdown 文件。')
+    if(!/\.md$/i.test(e.dataTransfer.files[0].name))return toast('拖入仅支持 .md；其他格式请使用文档页的「导入」。')
     importFile(e.dataTransfer.files[0]).catch(failure)
   })
   void route()

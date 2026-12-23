@@ -2,6 +2,7 @@ import { chromium } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { zipSync, strToU8 } from 'fflate'
 
 // Serve only mocked responses, including the Pages subpath; never contact GitHub.
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined})
@@ -14,6 +15,11 @@ const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 const pathOf=url=>new URL(url).pathname
 const hash=data=>createHash('sha1').update(data).digest('hex')
+const docx=zipSync({
+  '[Content_Types].xml':strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+  '_rels/.rels':strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
+  'word/document.xml':strToU8('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Word 导入成功</w:t></w:r></w:p></w:body></w:document>')
+})
 let commit=hash('before'), published, uploads=0
 const index=JSON.parse(await readFile('dist/index.json','utf8'))
 assert.equal(index.documents.length,0,'Run on the initial empty collection')
@@ -55,6 +61,7 @@ try {
     for(const [hash,selector] of [['#/','.home'],['#/about','.prose'],['#/docs','.documents'],['#/settings','.manage']]) {
       await go(hash);await page.waitForSelector(selector);await fit()
       assert.equal(await page.locator('[href="#/new"]').count(),0)
+      assert.equal(await page.locator('#import-toggle').count(),0)
       assert.equal(await page.locator('#bar input[type=search]').count(),0)
       assert.equal(await page.locator('.search-dialog').count(),0)
     }
@@ -135,14 +142,71 @@ try {
   await page.reload();await page.waitForSelector('a[href="#/drafts"]')
   assert.equal(await page.locator('.mode').innerText(),'当前为作者模式')
   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted)
+  for(const width of [320,1280]) {
+    await page.setViewportSize({width,height:850});await go('#/docs');await page.waitForSelector('#import-toggle')
+    assert.deepEqual(await page.locator('.documents .heading .btn').allTextContents(),['导入','记一篇'])
+    const toggle=page.locator('#import-toggle')
+    await toggle.click()
+    const modal=page.locator('.import-dialog')
+    assert.ok(await modal.isVisible());await fit()
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true')
+    assert.deepEqual(await modal.locator('.import-option').allTextContents(),[
+      'Markdown · .md保留文档正文和元信息。',
+      '纯文本 · .txt按 UTF-8 读取，保存为 Markdown 草稿。',
+      'Word · .docx转换文字和基础排版；图片需重新添加。'
+    ])
+    const placement=await modal.evaluate(dialog=>({rect:dialog.getBoundingClientRect().toJSON(),blur:getComputedStyle(dialog,'::backdrop').backdropFilter}))
+    assert.ok(placement.rect.width<width&&placement.rect.height<850)
+    assert.match(placement.blur,/blur\(/)
+    await page.keyboard.press('Escape');await modal.waitFor({state:'detached'})
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false')
+    assert.ok(await toggle.evaluate(button=>document.activeElement===button))
+    await toggle.click();await page.mouse.click(3,830);await modal.waitFor({state:'detached'})
+    await fit()
+  }
+  await page.setViewportSize({width:1280,height:850})
+  const imports=[
+    {index:0,extension:'md',name:'导入 Markdown.md',contents:Buffer.from('---\ntitle: 导入的笔记\ndeleted: true\ndeletedAt: 2020-01-01T00:00:00.000Z\n---\nMD 正文'),body:'MD 正文',title:'导入的笔记'},
+    {index:1,extension:'txt',name:'纯文本.txt',contents:Buffer.from('TXT 正文'),body:'TXT 正文',title:'纯文本'},
+    {index:2,extension:'docx',name:'Word 文档.docx',contents:Buffer.from(docx),body:'Word 导入成功',title:'Word 文档'}
+  ]
+  for(const item of imports) {
+    await go('#/docs');await page.locator('#import-toggle').click()
+    await page.locator('.import-option').nth(item.index).click()
+    assert.equal(await page.locator('.import-dialog input[type=file]').getAttribute('accept'),'.'+item.extension)
+    await page.locator('.import-dialog input[type=file]').setInputFiles({name:item.name,mimeType:'application/octet-stream',buffer:item.contents})
+    await page.waitForSelector('.editor')
+    assert.match(await page.locator('.work textarea').inputValue(),new RegExp(item.body))
+    assert.equal(await page.locator('.title').inputValue(),item.title)
+    await page.locator('.import-dialog').waitFor({state:'detached'})
+    assert.equal(uploads,0,'Importing must not publish automatically')
+  }
+  await go('#/drafts');await page.waitForSelector('.manage')
+  const beforeCancel=await page.locator('.manage .panel').count()
+  await go('#/docs');await page.locator('#import-toggle').click()
+  await page.evaluate(()=>{
+    const original=File.prototype.arrayBuffer
+    File.prototype.arrayBuffer=function(){
+      return new Promise((resolve,reject)=>{
+        window.resumeImport=()=>original.call(this).then(resolve,reject)
+      })
+    }
+    window.restoreFileRead=()=>{File.prototype.arrayBuffer=original}
+  })
+  await page.locator('.import-option').first().click()
+  await page.locator('.import-dialog input[type=file]').setInputFiles({name:'取消.md',mimeType:'text/markdown',buffer:Buffer.from('取消导入的正文')})
+  await page.waitForFunction(()=>typeof window.resumeImport==='function')
+  await page.getByRole('button',{name:'关闭导入'}).click()
+  await page.locator('.import-dialog').waitFor({state:'detached'})
+  await page.evaluate(async()=>{await window.resumeImport();window.restoreFileRead()})
+  await page.waitForTimeout(250)
+  assert.equal(new URL(page.url()).hash,'#/docs','Closed import must not navigate to a draft')
+  await go('#/drafts');await page.waitForSelector('.manage')
+  assert.equal(await page.locator('.manage .panel').count(),beforeCancel,'Closed import must not create a draft')
   await go('#/new')
   await page.locator('.option').first().click();await page.waitForSelector('.editor')
   await page.locator('.title').fill('终端笔记')
-  await page.locator('.work textarea').fill('命令说明
-
-```bash
-$ git status --short
-```')
+  await page.locator('.work textarea').fill('命令说明\n\n```bash\n$ git status --short\n```')
   await page.waitForSelector('.terminal');await page.reload();await page.waitForSelector('.terminal')
   assert.equal(await page.locator('.title').inputValue(),'终端笔记')
   await page.locator('.editor-head .primary').click();await page.waitForSelector('.reader')
@@ -193,9 +257,7 @@ $ git status --short
   await page.waitForSelector('.documents .empty');await go('#/trash');await page.getByText('恢复',{exact:true}).click()
   await page.waitForSelector('.reader');assert.equal(uploads,4)
   await go('#/new');await page.locator('.option').last().click();await page.waitForSelector('.editor')
-  await page.locator('.work textarea').fill('## 截图
-
-')
+  await page.locator('.work textarea').fill('## 截图\n\n')
   await page.locator('.work textarea').evaluate(async body=>{
     const canvas=document.createElement('canvas'); canvas.width=1600;canvas.height=800
     const ctx=canvas.getContext('2d'), image=ctx.createImageData(1600,800)

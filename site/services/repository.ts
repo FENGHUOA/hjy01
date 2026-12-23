@@ -3,6 +3,7 @@ import { config,url } from '../config'
 import { api } from './auth'
 import * as store from './storage'
 import { publish } from './publisher'
+import { trashExpiry } from '../shared/retention'
 
 export async function merge(snapshot:Snapshot, changes:Delta[], included?:(commit:string, head:string)=>Promise<boolean>) {
   const entries = new Map(snapshot.documents.map(e=>[e.path,e]))
@@ -10,7 +11,9 @@ export async function merge(snapshot:Snapshot, changes:Delta[], included?:(commi
   const retired:Delta[] = [], active:Delta[] = []
   for (const delta of changes) {
     const remote = entries.get(delta.entry.path)
-    if (remote?.contentSha === delta.entry.contentSha || snapshot.sourceCommit === delta.commit ||
+    const expiry=delta.entry.deleted && !remote ? trashExpiry(delta.entry.deletedAt) : undefined
+    const purged=expiry!==undefined && Boolean(snapshot.sourceCommit) && Date.parse(snapshot.generatedAt)>=expiry
+    if (purged || remote?.contentSha === delta.entry.contentSha || snapshot.sourceCommit === delta.commit ||
         (snapshot.sourceCommit && included && await included(delta.commit,snapshot.sourceCommit).catch(()=>false))) {
       retired.push(delta)
     } else {
