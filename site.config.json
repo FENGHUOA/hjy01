@@ -4,6 +4,7 @@
   "homeRecentCount": 6,
   "aboutPath": "docs/about.md",
   "nav": [
+    { "key": "search", "label": "搜索", "route": "#/search" },
     { "key": "home", "label": "首页", "route": "#/" },
     { "key": "documents", "label": "文档", "route": "#/docs" },
     { "key": "about", "label": "关于", "route": "#/about" }
