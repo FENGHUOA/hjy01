@@ -4,25 +4,30 @@ import {offline} from './services/repository'
 import {importFile} from './services/drafts'
 import {button,el,failure,link,message,missing,toast,type Page} from './components/ui'
 import {navbar} from './components/navbar'
-import {home,documents,searchPage} from './views/shelf'
+import {home,documents} from './views/shelf'
 import {read} from './views/reader'
 import {choose,edit,editor} from './views/editor'
 import {settings,draftList,trash} from './views/manage'
 
 type View=(query:URLSearchParams)=>Page|Promise<Page>
-const views:Record<string,View>={search:searchPage,home,documents,about:q=>read('',q,true)}
+const views:Record<string,View>={home,documents,about:q=>read('',q,true)}
 const main=document.querySelector('main')!
 let page:Page|undefined, last='',active='',version=0
 async function route() {
-  const hash=location.hash||'#/'
+  let hash=location.hash||'#/'
   const seq=++version
   if(page?.leave && !(await page.leave())) {history.replaceState(null,'',last);return}
   if(seq!==version)return
+  if(hash.split('?')[0]==='#/search') {
+    const q=new URLSearchParams(hash.split('?')[1]).get('q')?.trim().slice(0,180)
+    hash=`#/docs${q?'?'+new URLSearchParams({q}):''}`
+    history.replaceState(null,'',hash)
+  }
   const [route,query]=hash.split('?'), params=new URLSearchParams(query)
   const tab=config.nav.find(n=>n.route===route)
   const [key,id]=route.slice(2).split('/')
   active=tab?.key || (key==='edit-about'?'about':key==='settings'?key:'documents')
-  navbar(active)
+  navbar(active,true)
   let result:Page
   try {
     if(tab && Object.hasOwn(views,tab.key)) result=await views[tab.key](params)
