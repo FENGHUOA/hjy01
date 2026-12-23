@@ -8,6 +8,8 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||u
 const page=await browser.newPage({viewport:{width:1280,height:850}})
 page.setDefaultTimeout(6500)
 const base='https://reader-fixture.github.io/notes/'
+const tokenKey='notes:reader-fixture/notes:main:pat'
+const otherTokenKey='notes:other/notes:main:pat'
 const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 const pathOf=url=>new URL(url).pathname
@@ -53,27 +55,48 @@ try {
       assert.equal(await page.locator('[href="#/new"]').count(),0)
     }
   }
+  // A prior release stored the PAT in localStorage. Only this repository's old key is removed.
+  await page.evaluate(([current,other])=>{
+    localStorage.setItem(current,'github_pat_old')
+    localStorage.setItem(other,'github_pat_unrelated')
+  },[tokenKey,otherTokenKey])
+  await page.reload();await page.waitForSelector('.manage')
+  assert.deepEqual(await page.evaluate(([current,other])=>({
+    current:localStorage.getItem(current),other:localStorage.getItem(other),session:sessionStorage.getItem(current)
+  }),[tokenKey,otherTokenKey]),{current:null,other:'github_pat_unrelated',session:null})
+  assert.equal(await page.locator('[href="#/new"]').count(),0)
+  await page.evaluate(other=>localStorage.removeItem(other),otherTokenKey)
   // fill() bypasses clipboard events and would miss a blocked paste.
   const pat=page.locator('input[type=password]')
   await page.context().grantPermissions(['clipboard-write'],{origin:new URL(base).origin})
+  let submitted
   for(const width of [320,1280]) {
     await page.setViewportSize({width,height:850})
     const sample='github_pat_'+randomUUID()
+    submitted=sample
     await page.evaluate(text=>navigator.clipboard.writeText(text),sample)
     await pat.click()
     await pat.press('ControlOrMeta+a')
     await pat.press('ControlOrMeta+v')
     assert.ok(await pat.evaluate((field,text)=>field.value===text,sample),`Native paste failed at ${width}px`)
     assert.match(await page.locator('#pat-hint').innerText(),/已输入 · 尚未验证/)
-    assert.ok(await page.evaluate(()=>!Object.keys(localStorage).some(key=>key.endsWith(':pat'))))
+    assert.deepEqual(await page.evaluate(key=>({local:localStorage.getItem(key),session:sessionStorage.getItem(key)}),tokenKey),{local:null,session:null})
   }
   await page.evaluate(()=>navigator.clipboard.writeText(''))
   console.log('OK: native paste and replace in masked PAT input, 320px and 1280px')
   await page.getByRole('button',{name:'验证并保存',exact:true}).click()
-  await page.waitForSelector('a[href="#/drafts"]');await go('#/new')
+  await page.waitForSelector('a[href="#/drafts"]')
+  assert.deepEqual(await page.evaluate(key=>({local:localStorage.getItem(key),session:sessionStorage.getItem(key)}),tokenKey),{local:null,session:submitted})
+  await page.reload();await page.waitForSelector('a[href="#/drafts"]')
+  assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),tokenKey),submitted)
+  await go('#/new')
   await page.locator('.option').first().click();await page.waitForSelector('.editor')
   await page.locator('.title').fill('终端笔记')
-  await page.locator('.work textarea').fill('命令说明\n\n```bash\n$ git status --short\n```')
+  await page.locator('.work textarea').fill('命令说明
+
+```bash
+$ git status --short
+```')
   await page.waitForSelector('.terminal');await page.reload();await page.waitForSelector('.terminal')
   assert.equal(await page.locator('.title').inputValue(),'终端笔记')
   await page.locator('.editor-head .primary').click();await page.waitForSelector('.reader')
@@ -88,7 +111,9 @@ try {
   await page.waitForSelector('.documents .empty');await go('#/trash');await page.getByText('恢复',{exact:true}).click()
   await page.waitForSelector('.reader');assert.equal(uploads,4)
   await go('#/new');await page.locator('.option').last().click();await page.waitForSelector('.editor')
-  await page.locator('.work textarea').fill('## 截图\n\n')
+  await page.locator('.work textarea').fill('## 截图
+
+')
   await page.locator('.work textarea').evaluate(async body=>{
     const canvas=document.createElement('canvas'); canvas.width=1600;canvas.height=800
     const ctx=canvas.getContext('2d'), image=ctx.createImageData(1600,800)
@@ -103,9 +128,15 @@ try {
   assert.equal(await page.locator('.preview img').evaluate(i=>i.naturalWidth),1400)
   await page.locator('.zoom-image').click();await page.waitForSelector('dialog');await page.keyboard.press('Escape')
   await page.setViewportSize({width:320,height:840});await fit()
-  await go('#/settings');await page.getByRole('button',{name:'清除本地令牌'}).click();await page.waitForSelector('.mode')
+  await go('#/settings')
+  await page.evaluate(key=>localStorage.setItem(key,'github_pat_old'),tokenKey)
+  await page.getByRole('button',{name:'清除本地令牌'}).click()
+  await page.locator('.mode').getByText('当前为阅读模式').waitFor()
+  assert.deepEqual(await page.evaluate(key=>({local:localStorage.getItem(key),session:sessionStorage.getItem(key)}),tokenKey),{local:null,session:null})
+  assert.equal(await page.locator('[href="#/new"]').count(),0)
   await go('#/drafts');await page.waitForSelector('.manage .panel')
   assert.equal(await page.getByText('重新提交').count(),0)
+  assert.ok(await page.getByRole('button',{name:'下载 .md'}).count(),'Clearing the PAT must retain the IndexedDB draft')
   assert.deepEqual(errors,[])
   console.log('OK: subpath, navigation, 320–1280px, settings, IndexedDB, publish, search, edit, trash/restore, paste/compress, lightbox, read-only fallback')
 } catch(error) {console.error(page.url(),await page.locator('body').textContent(),errors);throw error}
