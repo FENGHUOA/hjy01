@@ -61,6 +61,35 @@ export function home():Page {
   const feed=el('section','feed',title,...(all.length?all.slice(0,config.homeRecentCount).map(e=>card(e,images.src)):[empty()]),more)
   return {node:el('div','home',feed,identity()),dispose:images.release}
 }
+export function searchPage(params:URLSearchParams):Page {
+  const all=articles(), images=imageResolver()
+  const count=el('span','count')
+  const title=el('div','row heading',icon(Search,25),el('h1','','搜索文章'),count)
+  const query=input('搜标题、命令，或者一行报错…',(params.get('q')||'').slice(0,180),'search'); query.maxLength=180
+  const results=el('div','results')
+  const node=el('section','documents search-page',title)
+  if(all.length>500) node.append(el('p','muted','已有 500 多篇笔记，检索变慢时可考虑 FlexSearch。'))
+  node.append(el('div','filterBox',el('label','lookup',icon(Search,21),query)),results)
+  function draw() {
+    const q=query.value.trim()
+    if(!q) {
+      count.textContent=''
+      results.replaceChildren(el('p','sheet empty','输入关键词，搜索标题、标签、正文或命令。'))
+      return
+    }
+    const hits=search(all,new URLSearchParams({q}))
+    count.textContent=`找到 ${hits.length} 篇`
+    results.replaceChildren(...hits.map(h=>card(h.entry,images.src,q,h.snippet)))
+    if(!hits.length) results.append(el('p','sheet empty',all.length?'没有找到匹配的文章，试试别的关键词。':'这里还没有文章可以搜索。'))
+  }
+  query.oninput=()=>{
+    const q=query.value.trim()
+    history.replaceState(null,'',`#/search${q?'?'+new URLSearchParams({q}):''}`)
+    draw()
+  }
+  draw()
+  return {node,dispose:images.release}
+}
 export function documents(params:URLSearchParams):Page {
   const all=articles(), images=imageResolver()
   const title=el('div','row heading',icon(FileText,25),el('h1','','文档'),el('span','count',`共 ${all.length} 篇`))
