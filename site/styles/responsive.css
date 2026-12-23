@@ -1,4 +1,3 @@
-@media(max-width:1150px){.top.searching{height:auto;min-height:78px;flex-wrap:wrap}.top.searching .header-search{order:5;flex:1 1 100%;max-width:none;min-width:0;margin-bottom:10px}}
 @media(max-width:980px){.top{gap:12px}nav{justify-content:flex-start}.reader{gap:35px}.brand{font-size:1.32rem}}
 @media(max-width:899px){
   .home{grid-template-columns:minmax(0,1fr);gap:32px}.profile{grid-row:1;position:relative;top:0;display:flex;align-items:center;gap:24px;text-align:left;padding:22px 26px;transform:none}.avatar{width:85px;flex:none;margin:0}.profile-info{min-width:0}.profile h2{font-size:1.25rem}.profile p,.address{margin:2px auto}.profile:before{left:auto;right:10px;transform:rotate(6deg);width:72px;height:23px;top:-8px}.sprig{display:none}
